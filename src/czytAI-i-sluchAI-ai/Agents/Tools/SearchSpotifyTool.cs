@@ -1,26 +1,18 @@
-﻿using System;
-using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using czytAI_i_sluchAI_ai.Services.Spotify;
 
 namespace czytAI_i_sluchAI_ai.Agents.Tools;
 
 /// <summary>
-/// A tool that allows the AI agent to search Spotify for a specific track.
+/// Lets the model look up a track's details (artist, album, link) without playing it.
 /// </summary>
 public sealed class SearchSpotifyTool : IAgentTool
 {
-    private readonly HttpClient _httpClient;
-    private readonly ISpotifyAccessTokenProvider _tokenProvider;
+    private readonly SpotifyCatalog _catalog;
 
-    // The token is fetched before each request, so an expired one is renewed automatically.
-    public SearchSpotifyTool(HttpClient httpClient, ISpotifyAccessTokenProvider tokenProvider)
+    public SearchSpotifyTool(SpotifyCatalog catalog)
     {
-        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-        _tokenProvider = tokenProvider ?? throw new ArgumentNullException(nameof(tokenProvider));
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     }
 
     public string Name => "search_spotify_track";
@@ -43,40 +35,13 @@ public sealed class SearchSpotifyTool : IAgentTool
 
     public async Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
-        // 1. Extract the required parameter from the AI's arguments
         if (!arguments.TryGetProperty("query", out var queryElement) || string.IsNullOrWhiteSpace(queryElement.GetString()))
         {
             return "Error: Missing or empty 'query' parameter.";
         }
 
-        string query = queryElement.GetString()!;
-
-        try
-        {
-            // 2. Build the Spotify API Request
-            // We restrict the search to type=track and limit=1 to keep the AI context window small
-            string url = $"https://api.spotify.com/v1/search?q={Uri.EscapeDataString(query)}&type=track&limit=1";
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-
-            // Spotify requires a Bearer token for all requests
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await _tokenProvider.GetAccessTokenAsync(cancellationToken));
-
-            // 3. Execute the request
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                return $"Spotify API call failed with status: {response.StatusCode}. Note: ensure the access token is valid and not expired.";
-            }
-
-            // 4. Return the JSON response to the agent
-            // The agent will automatically parse this JSON to answer the user's questions
-            string jsonResponse = await response.Content.ReadAsStringAsync(cancellationToken);
-            return jsonResponse;
-        }
-        catch (Exception ex)
-        {
-            return $"An error occurred while calling the Spotify API: {ex.Message}";
-        }
+        // The raw response goes to the model, which reads the fields it needs from it.
+        // Errors are reported to the model by Agent, like for every other tool.
+        return await _catalog.SearchTrackJsonAsync(queryElement.GetString()!, cancellationToken);
     }
 }

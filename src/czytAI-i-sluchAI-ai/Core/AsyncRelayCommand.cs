@@ -28,18 +28,13 @@ public sealed class AsyncRelayCommand : ICommand
 
     public bool CanExecute(object? parameter) => !_isRunning && (_canExecute?.Invoke() ?? true);
 
-    public async void Execute(object? parameter)
-    {
-        await ExecuteAsync();
-    }
-
     /// <summary>
     /// Runs the action if the command can execute. Exceptions are expected to be handled
-    /// inside the action; an unhandled one would crash the app from <see cref="Execute"/>.
+    /// inside the action; an unhandled one would crash the app, as with any async void method.
     /// </summary>
-    public async Task ExecuteAsync()
+    public async void Execute(object? parameter)
     {
-        if (!CanExecute(null))
+        if (!CanExecute(parameter))
         {
             return;
         }

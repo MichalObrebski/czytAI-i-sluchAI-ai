@@ -1,10 +1,7 @@
-﻿using System;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using Tesseract;
 
 namespace czytAI_i_sluchAI_ai.Agents.Tools;
@@ -46,42 +43,32 @@ public sealed class ReadScreenTextTool : IAgentTool
 
     private static string ReadScreenText(CancellationToken cancellationToken)
     {
-        try
+        // Errors are reported to the model by Agent, like for every other tool.
+        string trainedDataFilePath = Path.Combine(TessDataPath, "eng.traineddata");
+        if (!File.Exists(trainedDataFilePath))
         {
-            string trainedDataFilePath = Path.Combine(TessDataPath, "eng.traineddata");
-            if (!File.Exists(trainedDataFilePath))
-            {
-                return $"Configuration Error: The OCR language file was not found at {trainedDataFilePath}.";
-            }
-
-            byte[] screenshotPng = CapturePrimaryScreenAsPng();
-            cancellationToken.ThrowIfCancellationRequested();
-
-            using var engine = new TesseractEngine(TessDataPath, "eng", EngineMode.Default);
-            using var image = Pix.LoadFromMemory(screenshotPng);
-            using var page = engine.Process(image);
-
-            string extractedText = page.GetText();
-            if (string.IsNullOrWhiteSpace(extractedText))
-            {
-                return "Screenshot taken, but no readable text was found on the screen.";
-            }
-
-            if (extractedText.Length > MaxTextLength)
-            {
-                extractedText = extractedText[..MaxTextLength] + "\n...[Text truncated for length]";
-            }
-
-            return $"Here is the text currently visible on the user's screen:\n{extractedText}";
+            return $"Configuration Error: The OCR language file was not found at {trainedDataFilePath}.";
         }
-        catch (OperationCanceledException)
+
+        byte[] screenshotPng = CapturePrimaryScreenAsPng();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var engine = new TesseractEngine(TessDataPath, "eng", EngineMode.Default);
+        using var image = Pix.LoadFromMemory(screenshotPng);
+        using var page = engine.Process(image);
+
+        string extractedText = page.GetText();
+        if (string.IsNullOrWhiteSpace(extractedText))
         {
-            throw;
+            return "Screenshot taken, but no readable text was found on the screen.";
         }
-        catch (Exception ex)
+
+        if (extractedText.Length > MaxTextLength)
         {
-            return $"Failed to extract text from screen: {ex.Message}";
+            extractedText = extractedText[..MaxTextLength] + "\n...[Text truncated for length]";
         }
+
+        return $"Here is the text currently visible on the user's screen:\n{extractedText}";
     }
 
     private static byte[] CapturePrimaryScreenAsPng()

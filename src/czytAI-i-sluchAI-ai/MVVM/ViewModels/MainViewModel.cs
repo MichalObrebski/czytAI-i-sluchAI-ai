@@ -1,22 +1,20 @@
-﻿using System.Text;
 using czytAI_i_sluchAI_ai.Agents;
 using czytAI_i_sluchAI_ai.Core;
+using czytAI_i_sluchAI_ai.MVVM.Models;
 
 namespace czytAI_i_sluchAI_ai.MVVM.ViewModels;
 
 /// <summary>
-/// State and actions of the main window: the conversation log, the prompt being typed,
-/// and sending prompts to the agent. Knows nothing about WPF controls.
+/// State and actions of the main window: the prompt being typed and sending prompts to the
+/// agent. The conversation text itself lives in <see cref="ConversationLog"/>.
+/// Knows nothing about WPF controls.
 /// </summary>
 public sealed class MainViewModel : ObservableObject
 {
     private const string PresetPrompt = "Read the lecture on my screen and determine its core subject and vibe. To give me maximum immersion while I consume the text, play a specific, perfectly fitting background song.";
 
+    private readonly ConversationLog _log;
     private readonly Func<CancellationToken, Task<Agent>> _agentFactory;
-
-    // Log lines may arrive from background threads, so appends to the conversation are serialized.
-    private readonly object _conversationLock = new();
-    private readonly StringBuilder _conversation = new();
 
     private Agent? _agent;
     private string _promptText = string.Empty;
@@ -26,9 +24,14 @@ public sealed class MainViewModel : ObservableObject
     /// Creates the agent. Any exception it throws is shown in the conversation as an error,
     /// so its message should tell the user what to fix (for example, a missing key).
     /// </param>
-    public MainViewModel(Func<CancellationToken, Task<Agent>> agentFactory)
+    public MainViewModel(ConversationLog log, Func<CancellationToken, Task<Agent>> agentFactory)
     {
+        _log = log ?? throw new ArgumentNullException(nameof(log));
         _agentFactory = agentFactory ?? throw new ArgumentNullException(nameof(agentFactory));
+
+        // WPF marshals property change notifications of simple bindings to the UI thread itself,
+        // so lines added from background threads still refresh the window.
+        _log.Changed += () => OnPropertyChanged(nameof(ConversationText));
 
         SendPromptCommand = new AsyncRelayCommand(SendTypedPromptAsync, () => IsReady);
         SendPresetPromptCommand = new AsyncRelayCommand(() => SendPromptAsync(PresetPrompt), () => IsReady);
@@ -39,16 +42,7 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand SendPresetPromptCommand { get; }
 
     /// <summary>Whole conversation as displayed in the window.</summary>
-    public string ConversationText
-    {
-        get
-        {
-            lock (_conversationLock)
-            {
-                return _conversation.ToString();
-            }
-        }
-    }
+    public string ConversationText => _log.Text;
 
     public string PromptText
     {
@@ -72,36 +66,28 @@ public sealed class MainViewModel : ObservableObject
     {
         try
         {
-            AppendLine("System: Connecting to Spotify.");
+            _log.AppendLine("System: Starting the agent.");
             var agent = await _agentFactory(cancellationToken);
-            agent.ToolCalled += toolName => AppendLine($"Tool used: {toolName}");
+            agent.ToolCalled += toolName => _log.AppendLine($"Tool used: {toolName}");
 
             _agent = agent;
             OnPropertyChanged(nameof(IsReady));
             AsyncRelayCommand.RaiseCanExecuteChanged();
 
-            AppendLine($"System: Ready, using {agent.Description}. Ask me to search for a song!");
-            AppendLine();
+            _log.AppendLine($"System: Ready, using {agent.Description}. Ask me to search for a song!");
+            _log.AppendLine();
         }
         catch (Exception ex)
         {
-            AppendLine($"System Error: Could not initialize Spotify agent. {ex.Message}");
-            AppendLine();
+            ShowSystemError($"Could not initialize the agent. {ex.Message}");
         }
     }
 
-    /// <summary>
-    /// Adds a line to the conversation. Safe to call from any thread.
-    /// </summary>
-    public void AppendLine(string line = "")
+    /// <summary>Shows an error that is not caused by a prompt, such as a failed startup step.</summary>
+    public void ShowSystemError(string message)
     {
-        lock (_conversationLock)
-        {
-            _conversation.Append(line).Append("\r\n");
-        }
-
-        // WPF marshals property change notifications of simple bindings to the UI thread itself.
-        OnPropertyChanged(nameof(ConversationText));
+        _log.AppendLine($"System Error: {message}");
+        _log.AppendLine();
     }
 
     private Task SendTypedPromptAsync()
@@ -121,17 +107,17 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        AppendLine($"You: {prompt}");
+        _log.AppendLine($"You: {prompt}");
         try
         {
             var answer = await _agent.SendAsync(prompt);
-            AppendLine($"Assistant: {answer}");
+            _log.AppendLine($"Assistant: {answer}");
         }
         catch (Exception ex)
         {
-            AppendLine($"Error: {ex.Message}");
+            _log.AppendLine($"Error: {ex.Message}");
         }
 
-        AppendLine();
+        _log.AppendLine();
     }
 }

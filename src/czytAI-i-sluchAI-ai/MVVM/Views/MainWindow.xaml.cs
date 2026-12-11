@@ -1,31 +1,24 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
+using System.Windows.Input;
+using czytAI_i_sluchAI_ai.Infrastructure.Input;
 using czytAI_i_sluchAI_ai.MVVM.ViewModels;
 
 namespace czytAI_i_sluchAI_ai.MVVM.Views;
 
 /// <summary>
 /// Main window. Logic lives in <see cref="MainViewModel"/>; this class only handles what
-/// needs the window itself: the global Ctrl+0 hotkey (it needs the window handle),
-/// scrolling and keyboard focus.
+/// needs the window itself: the global hotkey, scrolling and keyboard focus.
 /// </summary>
 public partial class MainWindow : Window
 {
-    private const int HotKeyId = 9001;
-    private const uint ModControl = 0x0002;
-    private const uint Vk0 = 0x30;
-    private const int WmHotKey = 0x0312;
+    // Shortcut that sends the preset prompt from anywhere in Windows.
+    private const ModifierKeys PresetHotKeyModifiers = ModifierKeys.Control;
+    private const Key PresetHotKey = Key.D0;
 
     private readonly MainViewModel _viewModel;
-    private HwndSource? _windowSource;
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    private GlobalHotKey? _presetHotKey;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -36,35 +29,21 @@ public partial class MainWindow : Window
 
     private void Window_SourceInitialized(object? sender, EventArgs e)
     {
-        // The hotkey works system-wide, even while the window is minimized or in the background.
-        _windowSource = (HwndSource)PresentationSource.FromVisual(this)!;
-        _windowSource.AddHook(WindowMessageHook);
-
-        var handle = new WindowInteropHelper(this).Handle;
-        if (!RegisterHotKey(handle, HotKeyId, ModControl, Vk0))
+        // The hotkey needs the window handle, which exists only from this point on.
+        try
         {
-            var error = Marshal.GetLastWin32Error();
-            _viewModel.AppendLine($"System Error: Could not register Ctrl+0 hotkey (code {error}).");
-            _viewModel.AppendLine();
+            _presetHotKey = new GlobalHotKey(this, PresetHotKeyModifiers, PresetHotKey);
+            _presetHotKey.Pressed += () => _viewModel.SendPresetPromptCommand.Execute(null);
+        }
+        catch (Win32Exception ex)
+        {
+            _viewModel.ShowSystemError($"{ex.Message} (code {ex.NativeErrorCode})");
         }
     }
 
     private void Window_Closed(object? sender, EventArgs e)
     {
-        var handle = new WindowInteropHelper(this).Handle;
-        UnregisterHotKey(handle, HotKeyId);
-        _windowSource?.RemoveHook(WindowMessageHook);
-    }
-
-    private IntPtr WindowMessageHook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (message == WmHotKey && wParam.ToInt32() == HotKeyId)
-        {
-            _viewModel.SendPresetPromptCommand.Execute(null);
-            handled = true;
-        }
-
-        return IntPtr.Zero;
+        _presetHotKey?.Dispose();
     }
 
     private void ConversationTextBox_TextChanged(object sender, TextChangedEventArgs e)

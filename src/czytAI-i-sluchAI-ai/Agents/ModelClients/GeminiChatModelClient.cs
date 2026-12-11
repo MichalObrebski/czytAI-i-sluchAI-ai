@@ -1,6 +1,4 @@
 using System.Net.Http;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json;
 using czytAI_i_sluchAI_ai.Agents.Messages;
 
@@ -22,12 +20,11 @@ public sealed class GeminiChatModelClient : IChatModelClient
     private readonly string _apiKey;
 
     /// <param name="apiKey">Gemini API key, from https://aistudio.google.com/apikey.</param>
-    /// <param name="httpClient">Optional; by default a client with a five-minute timeout.</param>
-    public GeminiChatModelClient(string apiKey, HttpClient? httpClient = null)
+    public GeminiChatModelClient(string apiKey, HttpClient httpClient)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         _apiKey = apiKey;
-        _httpClient = httpClient ?? new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
     }
 
     public string ProviderName => "Gemini";
@@ -42,37 +39,12 @@ public sealed class GeminiChatModelClient : IChatModelClient
         {
             model,
             messages = conversation.Select(ToGeminiMessage).ToArray(),
-            tools = tools.Select(tool => new
-            {
-                type = "function",
-                function = new
-                {
-                    name = tool.Name,
-                    description = tool.Description,
-                    parameters = tool.ParametersSchema,
-                },
-            }).ToArray(),
+            tools = ChatApiJson.DeclareTools(tools),
             tool_choice = "auto",
         };
 
-        // The key is set per request rather than on the shared HttpClient, so the same
-        // HttpClient can safely serve other APIs too.
-        using var request = new HttpRequestMessage(HttpMethod.Post, ChatEndpoint)
-        {
-            Content = JsonContent.Create(body),
-        };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
-
-        using var response = await _httpClient.SendAsync(request, cancellationToken);
-        string responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new HttpRequestException($"Gemini API request failed ({(int)response.StatusCode}): {responseBody}");
-        }
-
-        using var json = JsonDocument.Parse(responseBody);
-        var message = json.RootElement.GetProperty("choices")[0].GetProperty("message").Clone();
-        return FromGeminiMessage(message);
+        var response = await ChatApiJson.PostAsync(_httpClient, "Gemini API", ChatEndpoint, body, _apiKey, cancellationToken);
+        return ChatApiJson.ReadAssistantMessage(response.GetProperty("choices")[0].GetProperty("message"));
     }
 
     private static object ToGeminiMessage(AgentMessage message) => message.Role switch
@@ -98,30 +70,4 @@ public sealed class GeminiChatModelClient : IChatModelClient
 
         _ => throw new ArgumentOutOfRangeException(nameof(message), message.Role, "Unknown message role."),
     };
-
-    private static AgentMessage FromGeminiMessage(JsonElement message)
-    {
-        string? content = message.TryGetProperty("content", out var contentElement) && contentElement.ValueKind == JsonValueKind.String
-            ? contentElement.GetString()
-            : null;
-
-        var toolCalls = new List<AgentToolCall>();
-        if (message.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var call in calls.EnumerateArray())
-            {
-                var function = call.GetProperty("function");
-                toolCalls.Add(new AgentToolCall(
-                    call.GetProperty("id").GetString() ?? string.Empty,
-                    function.GetProperty("name").GetString() ?? string.Empty,
-                    AgentToolCall.ParseArguments(function.TryGetProperty("arguments", out var args) ? args : default)));
-            }
-        }
-
-        return new AgentMessage(AgentRole.Assistant, content)
-        {
-            ToolCalls = toolCalls,
-            ProviderState = message,
-        };
-    }
 }

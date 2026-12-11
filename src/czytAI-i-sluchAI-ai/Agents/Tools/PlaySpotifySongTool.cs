@@ -1,10 +1,5 @@
-﻿using System;
 using System.Diagnostics;
-using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using czytAI_i_sluchAI_ai.Services.Spotify;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -22,15 +17,13 @@ namespace czytAI_i_sluchAI_ai.Agents.Tools;
 /// </remarks>
 public sealed class PlaySpotifySongTool : IAgentTool
 {
-    private readonly HttpClient _httpClient;
-    private readonly ISpotifyAccessTokenProvider _tokenProvider;
+    private readonly SpotifyCatalog _catalog;
     private readonly ILogger<PlaySpotifySongTool> _logger;
 
-    public PlaySpotifySongTool(HttpClient httpClient, ISpotifyAccessTokenProvider tokenProvider, ILogger<PlaySpotifySongTool>? logger = null)
+    public PlaySpotifySongTool(SpotifyCatalog catalog, ILogger<PlaySpotifySongTool>? logger = null)
     {
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _logger = logger ?? NullLogger<PlaySpotifySongTool>.Instance;
-        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-        _tokenProvider = tokenProvider ?? throw new ArgumentNullException(nameof(tokenProvider));
     }
 
     public string Name => "play_spotify_song";
@@ -60,51 +53,30 @@ public sealed class PlaySpotifySongTool : IAgentTool
 
         string query = queryElement.GetString()!;
 
-        try
+        // Errors are reported to the model by Agent, like for every other tool.
+        var track = await _catalog.FindTrackAsync(query, cancellationToken);
+        if (track is null)
         {
-            string url = $"https://api.spotify.com/v1/search?q={Uri.EscapeDataString(query)}&type=track&limit=1";
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await _tokenProvider.GetAccessTokenAsync(cancellationToken));
-
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode) return $"Spotify API call failed: {response.StatusCode}";
-
-            string jsonResponse = await response.Content.ReadAsStringAsync(cancellationToken);
-            using var doc = JsonDocument.Parse(jsonResponse);
-
-            var items = doc.RootElement.GetProperty("tracks").GetProperty("items");
-            if (items.GetArrayLength() == 0) return $"No song found for '{query}'.";
-
-            var track = items[0];
-            string name = track.GetProperty("name").GetString()!;
-            string artist = track.GetProperty("artists")[0].GetProperty("name").GetString()!;
-
-            // spotify:track:... opens the desktop app; https://open.spotify.com/track/... opens
-            // the web player, which works without the app.
-            bool useDesktopApp = SpotifyDesktopApp.IsInstalled();
-            string link = useDesktopApp
-                ? track.GetProperty("uri").GetString()!
-                : track.GetProperty("external_urls").GetProperty("spotify").GetString()!;
-
-            _logger.LogInformation(
-                "Spotify: opening '{Name}' by {Artist} in the {Target}.",
-                name,
-                artist,
-                useDesktopApp ? "desktop app" : "web player (desktop app not installed)");
-
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = link,
-                UseShellExecute = true
-            });
-
-            return useDesktopApp
-                ? $"Successfully launched Spotify and playing '{name}' by {artist}."
-                : $"Opened '{name}' by {artist} in the Spotify web player in the browser (the Spotify desktop app is not installed).";
+            return $"No song found for '{query}'.";
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+
+        // Without the desktop app, a spotify: link makes Windows offer the Microsoft Store,
+        // so the web player link is used instead.
+        bool useDesktopApp = SpotifyDesktopApp.IsInstalled();
+        _logger.LogInformation(
+            "Spotify: opening '{Name}' by {Artist} in the {Target}.",
+            track.Name,
+            track.Artist,
+            useDesktopApp ? "desktop app" : "web player (desktop app not installed)");
+
+        Process.Start(new ProcessStartInfo
         {
-            return $"An error occurred while trying to play the song: {ex.Message}";
-        }
+            FileName = useDesktopApp ? track.AppUri : track.WebUrl,
+            UseShellExecute = true
+        });
+
+        return useDesktopApp
+            ? $"Successfully launched Spotify and playing '{track.Name}' by {track.Artist}."
+            : $"Opened '{track.Name}' by {track.Artist} in the Spotify web player in the browser (the Spotify desktop app is not installed).";
     }
 }
