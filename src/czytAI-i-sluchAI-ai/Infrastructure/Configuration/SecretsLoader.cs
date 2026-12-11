@@ -1,6 +1,6 @@
 using System.IO;
 
-namespace czytAI_i_sluchAI_ai
+namespace czytAI_i_sluchAI_ai.Infrastructure.Configuration
 {
     /// <summary>
     /// Loads API keys from a <c>.env</c> file (KEY=VALUE per line) into the process environment.

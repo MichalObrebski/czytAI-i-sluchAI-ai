@@ -1,11 +1,12 @@
-using System;
+﻿using System;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using czytAI_i_sluchAI_ai.Services.Spotify;
 
-namespace czytAI_i_sluchAI_ai.Agent;
+namespace czytAI_i_sluchAI_ai.Agents.Tools;
 
 /// <summary>
 /// A tool that allows the AI agent to search Spotify for a specific track.
@@ -13,13 +14,13 @@ namespace czytAI_i_sluchAI_ai.Agent;
 public sealed class SearchSpotifyTool : IAgentTool
 {
     private readonly HttpClient _httpClient;
-    private readonly string _accessToken;
+    private readonly ISpotifyAccessTokenProvider _tokenProvider;
 
-    // Inject HttpClient and your Spotify OAuth Access Token here
-    public SearchSpotifyTool(HttpClient httpClient, string accessToken)
+    // The token is fetched before each request, so an expired one is renewed automatically.
+    public SearchSpotifyTool(HttpClient httpClient, ISpotifyAccessTokenProvider tokenProvider)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-        _accessToken = accessToken ?? throw new ArgumentNullException(nameof(accessToken));
+        _tokenProvider = tokenProvider ?? throw new ArgumentNullException(nameof(tokenProvider));
     }
 
     public string Name => "search_spotify_track";
@@ -58,7 +59,7 @@ public sealed class SearchSpotifyTool : IAgentTool
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
 
             // Spotify requires a Bearer token for all requests
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await _tokenProvider.GetAccessTokenAsync(cancellationToken));
 
             // 3. Execute the request
             using var response = await _httpClient.SendAsync(request, cancellationToken);
