@@ -1,9 +1,11 @@
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using czytAI_i_sluchAI_ai.Spotify;
 
 namespace czytAI_i_sluchAI_ai.Agent;
 
@@ -13,13 +15,12 @@ namespace czytAI_i_sluchAI_ai.Agent;
 public sealed class SearchSpotifyTool : IAgentTool
 {
     private readonly HttpClient _httpClient;
-    private readonly string _accessToken;
+    private readonly SpotifyAuthService _authService;
 
-    // Inject HttpClient and your Spotify OAuth Access Token here
-    public SearchSpotifyTool(HttpClient httpClient, string accessToken)
+    public SearchSpotifyTool(HttpClient httpClient, SpotifyAuthService authService)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-        _accessToken = accessToken ?? throw new ArgumentNullException(nameof(accessToken));
+        _authService = authService ?? throw new ArgumentNullException(nameof(authService));
     }
 
     public string Name => "search_spotify_track";
@@ -42,7 +43,6 @@ public sealed class SearchSpotifyTool : IAgentTool
 
     public async Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
-        // 1. Extract the required parameter from the AI's arguments
         if (!arguments.TryGetProperty("query", out var queryElement) || string.IsNullOrWhiteSpace(queryElement.GetString()))
         {
             return "Error: Missing or empty 'query' parameter.";
@@ -52,30 +52,39 @@ public sealed class SearchSpotifyTool : IAgentTool
 
         try
         {
-            // 2. Build the Spotify API Request
-            // We restrict the search to type=track and limit=1 to keep the AI context window small
             string url = $"https://api.spotify.com/v1/search?q={Uri.EscapeDataString(query)}&type=track&limit=1";
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-
-            // Spotify requires a Bearer token for all requests
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
-
-            // 3. Execute the request
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            using var response = await SendAuthorizedAsync(url, cancellationToken);
 
             if (!response.IsSuccessStatusCode)
             {
-                return $"Spotify API call failed with status: {response.StatusCode}. Note: ensure the access token is valid and not expired.";
+                return $"Spotify API call failed with status: {response.StatusCode}.";
             }
 
-            // 4. Return the JSON response to the agent
-            // The agent will automatically parse this JSON to answer the user's questions
-            string jsonResponse = await response.Content.ReadAsStringAsync(cancellationToken);
-            return jsonResponse;
+            return await response.Content.ReadAsStringAsync(cancellationToken);
         }
         catch (Exception ex)
         {
             return $"An error occurred while calling the Spotify API: {ex.Message}";
         }
+    }
+
+    private async Task<HttpResponseMessage> SendAuthorizedAsync(string url, CancellationToken cancellationToken)
+    {
+        string accessToken = await _authService.GetAccessTokenAsync(cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        var response = await _httpClient.SendAsync(request, cancellationToken);
+        if (response.StatusCode != HttpStatusCode.Unauthorized)
+        {
+            return response;
+        }
+
+        response.Dispose();
+
+        string refreshedToken = await _authService.GetAccessTokenAsync(cancellationToken, forceRefresh: true);
+        using var retryRequest = new HttpRequestMessage(HttpMethod.Get, url);
+        retryRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", refreshedToken);
+        return await _httpClient.SendAsync(retryRequest, cancellationToken);
     }
 }

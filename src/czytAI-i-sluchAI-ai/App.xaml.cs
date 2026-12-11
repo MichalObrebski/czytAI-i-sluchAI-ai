@@ -9,6 +9,11 @@ namespace czytAI_i_sluchAI_ai
     /// </summary>
     public partial class App : Application
     {
+        protected override void OnStartup(StartupEventArgs e)
+        {
+            SecretsLoader.Load();
+            base.OnStartup(e);
+        }
     }
 
 }
