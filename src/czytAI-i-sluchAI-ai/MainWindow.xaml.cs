@@ -5,6 +5,8 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using czytAI_i_sluchAI_ai.Agent;
+using czytAI_i_sluchAI_ai.Logging;
+using Microsoft.Extensions.Logging;
 
 namespace czytAI_i_sluchAI_ai
 {
@@ -21,6 +23,7 @@ namespace czytAI_i_sluchAI_ai
 
         private HwndSource? _windowSource;
         private LocalAgent? _agent;
+        private readonly ILoggerFactory _loggerFactory;
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -31,6 +34,8 @@ namespace czytAI_i_sluchAI_ai
         public MainWindow()
         {
             InitializeComponent();
+            _loggerFactory = LoggerFactory.Create(builder =>
+                builder.AddProvider(new CallbackLoggerProvider(AppendLogLine)));
             ConversationTextBox.Text = "Connects to an OpenAI-compatible local model endpoint.\r\n\r\n";
 
             // Disable inputs while the agent initializes
@@ -60,6 +65,7 @@ namespace czytAI_i_sluchAI_ai
             var handle = new WindowInteropHelper(this).Handle;
             UnregisterHotKey(handle, HotKeyId);
             _windowSource?.RemoveHook(WindowMessageHook);
+            _loggerFactory.Dispose();
         }
 
         private IntPtr WindowMessageHook(
@@ -95,7 +101,7 @@ namespace czytAI_i_sluchAI_ai
                 }
 
                 // 3. Initialize Agent
-                _agent = await LocalAgent.CreateSpotifyAgentAsync(clientId, clientSecret);
+                _agent = await LocalAgent.CreateSpotifyAgentAsync(clientId, clientSecret, _loggerFactory);
                 _agent.ToolCalled += Agent_ToolCalled;
 
                 // 4. Re-enable UI
@@ -108,6 +114,19 @@ namespace czytAI_i_sluchAI_ai
             {
                 ConversationTextBox.AppendText($"System Error: Could not initialize Spotify agent. {ex.Message}\r\n\r\n");
             }
+        }
+
+        private void AppendLogLine(string line)
+        {
+            // Loggers may be called from any thread; the text box only from the UI thread.
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(() => AppendLogLine(line));
+                return;
+            }
+
+            ConversationTextBox.AppendText($"{line}\r\n");
+            ConversationTextBox.ScrollToEnd();
         }
 
         private void Agent_ToolCalled(string toolName)
