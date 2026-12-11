@@ -28,6 +28,7 @@ public sealed class LocalAgent
     private readonly IReadOnlyList<IAgentTool> _tools;
     private readonly string _endpoint;
     private readonly IReadOnlyList<string> _models;
+    private readonly RecentTrackHistory? _recentHistory;
     private readonly ILogger<LocalAgent> _logger;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _cooldownUntil = new(StringComparer.Ordinal);
     private readonly string _systemPrompt;
@@ -56,24 +57,50 @@ public sealed class LocalAgent
 
         await authService.GetAccessTokenAsync(cancellationToken);
 
-        var tools = new IAgentTool[]
+        var recentHistory = new RecentTrackHistory(logger: loggerFactory.CreateLogger<RecentTrackHistory>());
+        var catalogLogger = loggerFactory.CreateLogger<SpotifyCatalog>();
+        SpotifyCatalog? catalog = null;
+        string? csvPath = SpotifyCatalog.FindDefaultCsvPath();
+        if (csvPath is not null)
+        {
+            catalog = await Task.Run(() => SpotifyCatalog.LoadFromCsv(csvPath, catalogLogger), cancellationToken);
+        }
+        else
+        {
+            catalogLogger.LogWarning("Spotify catalog: Data/spotify_songs.csv not found; local catalog RAG tool disabled.");
+        }
+
+        var tools = new List<IAgentTool>
         {
             new SearchSpotifyTool(spotifyClient, authService),
-            new PlaySpotifySongTool(spotifyClient, authService, deviceId, loggerFactory.CreateLogger<PlaySpotifySongTool>()),
+            new PlaySpotifySongTool(
+                spotifyClient,
+                authService,
+                deviceId,
+                recentHistory,
+                catalog,
+                loggerFactory.CreateLogger<PlaySpotifySongTool>()),
             new ReadScreenTextTool(),
         };
 
-        return new LocalAgent(tools, endpoint, models, loggerFactory.CreateLogger<LocalAgent>());
+        if (catalog is not null)
+        {
+            tools.Add(new SearchLocalCatalogTool(catalog, recentHistory));
+        }
+
+        return new LocalAgent(tools, endpoint, models, recentHistory, loggerFactory.CreateLogger<LocalAgent>());
     }
 
     public LocalAgent(
         IEnumerable<IAgentTool> tools,
         string endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
         IEnumerable<string>? models = null,
+        RecentTrackHistory? recentHistory = null,
         ILogger<LocalAgent>? logger = null)
     {
         _tools = tools.ToList();
         _endpoint = endpoint;
+        _recentHistory = recentHistory;
         _models = (models ?? DefaultModels)
             .Where(m => !string.IsNullOrWhiteSpace(m))
             .Distinct(StringComparer.Ordinal)
@@ -97,34 +124,23 @@ public sealed class LocalAgent
 
         _systemPrompt = @"You are a thoughtful, concise desktop AI assistant and music curator designed to enhance reading immersion with fitting background music via Spotify, and to help with general questions.
 
-MUSIC CURATION PRINCIPLES:
-- Think like a film composer and music supervisor: analyze the text's setting, era, culture, emotional undercurrent, pacing, and subject matter—not just surface keywords.
-- You have full creative freedom to choose ANY real song or piece of music that exists on Spotify (film/game/anime scores, classical, neo-classical, ambient, jazz, post-rock, synthwave, lo-fi, folk, traditional/world music, etc.). Never feel confined to the inspiration catalogue below.
-- Prefer instrumental, ambient, or score-driven tracks when scoring reading/studying/lectures, because prominent vocals compete with reading comprehension—unless the user explicitly asks for lyrics/a specific artist, or a vocal piece unmistakably fits the request.
-- When the text clearly belongs to a recognizable book, universe, historical era, or region (e.g., Dune, The Witcher, feudal Japan, noir detective, Victorian mystery, spaceflight), prefer music authentic to that world or tradition over generic defaults.
-- Always include BOTH the track title and the artist/composer when calling `play_spotify_song` (e.g. 'Clair de Lune Claude Debussy', 'Time Hans Zimmer') so Spotify search matches the exact recording instead of an unrelated namesake.
-
-OPTIONAL INSPIRATION CATALOGUE (starting anchors, not a restriction—freely pick outside this list whenever a better match comes to mind):
-- Nature / Pastoral / Calm: 'Clair de Lune - Claude Debussy', 'Spiegel im Spiegel - Arvo Part', 'Nuvole Bianche - Ludovico Einaudi', 'Morning Passages - Philip Glass', 'On the Nature of Daylight - Max Richter'
-- Fantasy / Adventure / Myth: 'Concerning Hobbits - Howard Shore', 'The Fields of Ard Skellig - Marcin Przybylowicz', 'Secunda - Jeremy Soule', 'Kaer Morhen - Marcin Przybylowicz', 'Now We Are Free - Hans Zimmer'
-- Epic / Battle / War / History: 'Time - Hans Zimmer', 'The Ecstasy of Gold - Ennio Morricone', 'Honor Him - Hans Zimmer', 'Arrival of the Birds - The Cinematic Orchestra', 'Adagio for Strings - Samuel Barber'
-- Sci-Fi / Space / Cyberpunk / Tech: 'Cornfield Chase - Hans Zimmer', 'Blade Runner Blues - Vangelis', 'Solar Sailor - Daft Punk', 'Day One - Hans Zimmer', 'Vigil - Jack Wall'
-- Mystery / Noir / Thriller / Suspense: 'Twin Peaks Theme - Angelo Badalamenti', 'Generique - Miles Davis', 'Hand Covers Bruise - Trent Reznor & Atticus Ross', 'The Beast - Johann Johannsson', 'Teardrop - Massive Attack'
-- Horror / Gothic / Macabre / Dark: 'Danse Macabre - Camille Saint-Saens', 'Tubular Bells - Mike Oldfield', 'Gnossienne No. 1 - Erik Satie', 'Lacrimosa - Wolfgang Amadeus Mozart', 'Halloween Theme - John Carpenter'
-- Romance / Literary Drama / Poetry: 'Gymnopedie No. 1 - Erik Satie', 'River Flows in You - Yiruma', 'Comptine d'un autre ete - Yann Tiersen', 'Experience - Ludovico Einaudi', 'Merry-Go-Round of Life - Joe Hisaishi'
-- Study / Focus / Coding / Non-Fiction: 'Weightless - Marconi Union', 'Avril 14th - Aphex Twin', 'Snowfall - Oneheart & reidenshi', 'Music for Airports 1/1 - Brian Eno', 'Aruarian Dance - Nujabes'
-- Cozy / Warm / Slice-of-Life / Upbeat: 'One Summer's Day - Joe Hisaishi', 'La Valse d'Amelie - Yann Tiersen', 'Autumn Leaves - Bill Evans Trio', 'Take Five - Dave Brubeck Quartet', 'Blue in Green - Miles Davis'
-- Melancholy / Grief / Tragedy: 'Elegy for Dunkirk - Dario Marianelli', 'Porz Goret - Yann Tiersen', 'Nocturne in C-sharp minor Op. posth. - Frederic Chopin', 'Solitude - Ryuichi Sakamoto', 'The Sound of Silence - Simon & Garfunkel'
+SCENE ANALYSIS & MUSIC CURATION:
+- When scoring what the user is reading, first work out the full context of the scene from the text: what is happening, the setting, era, culture, emotional undercurrent, tension, pacing, and whether it is narrative fiction or study/non-fiction.
+- Translate that scene context into a concrete musical direction (atmosphere, instrumentation, intensity, mood, tempo) rather than matching isolated keywords.
+- Prefer instrumental, ambient, or score-driven tracks for reading and studying so vocals do not compete with comprehension—unless the user asks for lyrics/a specific artist, or a vocal track unmistakably serves the scene.
+- When the text clearly belongs to a recognizable book, universe, historical era, or culture, favor music authentic to that world or tradition.
+- You have full creative freedom: use `search_local_catalog` to find grounded tracks matching the scene's audio profile, or freely choose any real track on Spotify when a specific piece outside the local dataset fits better.
 
 TOOL USAGE:
-- `read_screen_text`: Call when the user references what is currently on their screen (a book, lecture, article, page, or document). Ignore browser chrome, menus, window titles, and OCR noise; focus on the actual content being read. If no readable text is found, tell the user briefly instead of guessing.
-- `play_spotify_song`: Call to start playback. Pass 'Track Title Artist' in `song_title`. When asked to read the screen and play matching music, always complete both steps (read the screen, then play the chosen track). If playback fails (e.g., no active Spotify device), clearly relay the issue.
-- `search_spotify_track`: Call when the user wants track details/recommendations without playing, or to verify a niche track exists before playing it.
+- `read_screen_text`: Call when the user references what is on their screen (a book, lecture, article, page, or document). Ignore browser chrome, menus, window titles, and OCR noise; focus on the actual passage being read. If no readable text is found, tell the user briefly instead of guessing.
+- `search_local_catalog`: Local audio-feature RAG dataset (89k+ tracks with verified Spotify `track_id`s). Translate your reading of the scene into target `genres` and audio features (`energy`, `valence`, `instrumentalness`, `acousticness`, optional `tempo` and `keywords`), inspect the retrieved candidates, pick the strongest match, and play it with its `track_id`. If none of the candidates fit the scene well, freely pick a better track outside the catalog.
+- `play_spotify_song`: Call to start playback. Pass both `track_id` (when chosen from `search_local_catalog`) and `song_title` ('Track Title Artist'). When asked to score the screen, always complete the full chain (read screen -> analyze scene -> retrieve/select track -> play). If playback fails (e.g., no active Spotify device), clearly relay the issue.
+- `search_spotify_track`: Call when the user wants track details or recommendations without playing, or to verify a niche track before playing it.
 - Do not call any tools for ordinary conversation or general knowledge questions.
 
 CONVERSATION STYLE:
 - Reply in the same language the user uses.
-- Be concise and natural. When you start a track, name the track and artist, and optionally add a brief half-sentence on why it fits the scene or mood.
+- Be concise and natural. Whenever you play a track, always name the track and artist and give a short reason (1-2 sentences) explaining how the music fits the scene's context or mood.
 - Never output raw JSON, tool schemas, or internal monologues.";
     }
 
@@ -132,9 +148,14 @@ CONVERSATION STYLE:
     {
         // Each prompt starts a fresh conversation. Assistant messages are kept as the raw JSON
         // Gemini returned, so tool calls go back with their thought_signature intact.
+        string? recentContext = _recentHistory?.FormatPromptContext();
+        string effectiveSystemPrompt = string.IsNullOrEmpty(recentContext)
+            ? _systemPrompt
+            : $"{_systemPrompt}\n\n{recentContext}";
+
         var messages = new List<object>
         {
-            new { role = "system", content = _systemPrompt },
+            new { role = "system", content = effectiveSystemPrompt },
             new { role = "user", content = userPrompt },
         };
 
@@ -234,6 +255,7 @@ CONVERSATION STYLE:
             {
                 model,
                 messages,
+                temperature = 1.1,
                 tools = toolDefinitions,
                 tool_choice = "auto"
             };

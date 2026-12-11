@@ -17,23 +17,29 @@ public sealed class PlaySpotifySongTool : IAgentTool
     private readonly HttpClient _httpClient;
     private readonly SpotifyAuthService _authService;
     private readonly string? _deviceId;
+    private readonly RecentTrackHistory? _recentHistory;
+    private readonly SpotifyCatalog? _catalog;
     private readonly ILogger<PlaySpotifySongTool> _logger;
 
     public PlaySpotifySongTool(
         HttpClient httpClient,
         SpotifyAuthService authService,
         string? deviceId = null,
+        RecentTrackHistory? recentHistory = null,
+        SpotifyCatalog? catalog = null,
         ILogger<PlaySpotifySongTool>? logger = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _authService = authService ?? throw new ArgumentNullException(nameof(authService));
         _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim();
+        _recentHistory = recentHistory;
+        _catalog = catalog;
         _logger = logger ?? NullLogger<PlaySpotifySongTool>.Instance;
     }
 
     public string Name => "play_spotify_song";
 
-    public string Description => "Searches for a song by title and starts playback via the Spotify Web API on the active Spotify Connect device without opening the local desktop app.";
+    public string Description => "Starts playback of a song via the Spotify Web API on the active Spotify Connect device without opening the local desktop app. Pass track_id (from search_local_catalog) for direct exact playback, or song_title to search Spotify.";
 
     public object ParametersSchema => new
     {
@@ -43,7 +49,12 @@ public sealed class PlaySpotifySongTool : IAgentTool
             song_title = new
             {
                 type = "string",
-                description = "The track title and artist/composer to search and play on Spotify (e.g. 'Clair de Lune Claude Debussy' or 'Time Hans Zimmer')."
+                description = "The track title and artist/composer (e.g. 'Clair de Lune Claude Debussy'). Required when track_id is omitted, and helpful for display when track_id is provided."
+            },
+            track_id = new
+            {
+                type = "string",
+                description = "Optional Spotify track ID (e.g. from search_local_catalog). When provided, plays this exact track directly without searching."
             }
         },
         required = new[] { "song_title" }
@@ -51,38 +62,75 @@ public sealed class PlaySpotifySongTool : IAgentTool
 
     public async Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
-        if (!arguments.TryGetProperty("song_title", out var queryElement) || string.IsNullOrWhiteSpace(queryElement.GetString()))
-        {
-            return "Error: Missing 'song_title' parameter.";
-        }
+        string? query = arguments.TryGetProperty("song_title", out var queryElement) && queryElement.ValueKind == JsonValueKind.String
+            ? queryElement.GetString()?.Trim()
+            : null;
+        string? trackId = arguments.TryGetProperty("track_id", out var trackIdElement) && trackIdElement.ValueKind == JsonValueKind.String
+            ? trackIdElement.GetString()?.Trim()
+            : null;
 
-        string query = queryElement.GetString()!;
+        if (string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(trackId))
+        {
+            return "Error: Provide 'track_id' or 'song_title'.";
+        }
 
         try
         {
-            string searchUrl = $"https://api.spotify.com/v1/search?q={Uri.EscapeDataString(query)}&type=track&limit=1";
-            using var searchResponse = await SendAuthorizedAsync(
-                () => new HttpRequestMessage(HttpMethod.Get, searchUrl),
-                cancellationToken);
+            string uri;
+            string displayLabel;
+            string? resolvedTrackId = null;
+            string historyTitle;
+            string? primaryArtist = null;
 
-            if (!searchResponse.IsSuccessStatusCode)
+            if (!string.IsNullOrWhiteSpace(trackId))
             {
-                return $"Spotify search API call failed: {(int)searchResponse.StatusCode} {searchResponse.StatusCode}";
+                uri = trackId.StartsWith("spotify:track:", StringComparison.OrdinalIgnoreCase)
+                    ? trackId
+                    : $"spotify:track:{trackId}";
+                resolvedTrackId = uri["spotify:track:".Length..];
+
+                if (_catalog is not null && _catalog.TryGetById(resolvedTrackId, out var catalogTrack))
+                {
+                    displayLabel = $"'{catalogTrack.TrackName}' by {catalogTrack.Artists}";
+                    historyTitle = $"{catalogTrack.TrackName} - {catalogTrack.Artists}";
+                    primaryArtist = SpotifyCatalog.GetPrimaryArtist(catalogTrack.Artists);
+                }
+                else
+                {
+                    displayLabel = string.IsNullOrWhiteSpace(query) ? uri : $"'{query}'";
+                    historyTitle = string.IsNullOrWhiteSpace(query) ? resolvedTrackId : query;
+                }
             }
-
-            string jsonResponse = await searchResponse.Content.ReadAsStringAsync(cancellationToken);
-            using var doc = JsonDocument.Parse(jsonResponse);
-
-            var items = doc.RootElement.GetProperty("tracks").GetProperty("items");
-            if (items.GetArrayLength() == 0)
+            else
             {
-                return $"No song found for '{query}'.";
-            }
+                string searchUrl = $"https://api.spotify.com/v1/search?q={Uri.EscapeDataString(query!)}&type=track&limit=1";
+                using var searchResponse = await SendAuthorizedAsync(
+                    () => new HttpRequestMessage(HttpMethod.Get, searchUrl),
+                    cancellationToken);
 
-            var track = items[0];
-            string uri = track.GetProperty("uri").GetString()!;
-            string name = track.GetProperty("name").GetString()!;
-            string artist = track.GetProperty("artists")[0].GetProperty("name").GetString()!;
+                if (!searchResponse.IsSuccessStatusCode)
+                {
+                    return $"Spotify search API call failed: {(int)searchResponse.StatusCode} {searchResponse.StatusCode}";
+                }
+
+                string jsonResponse = await searchResponse.Content.ReadAsStringAsync(cancellationToken);
+                using var doc = JsonDocument.Parse(jsonResponse);
+
+                var items = doc.RootElement.GetProperty("tracks").GetProperty("items");
+                if (items.GetArrayLength() == 0)
+                {
+                    return $"No song found for '{query}'.";
+                }
+
+                var track = items[0];
+                uri = track.GetProperty("uri").GetString()!;
+                resolvedTrackId = track.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                string name = track.GetProperty("name").GetString()!;
+                string artist = track.GetProperty("artists")[0].GetProperty("name").GetString()!;
+                displayLabel = $"'{name}' by {artist}";
+                historyTitle = $"{name} - {artist}";
+                primaryArtist = artist;
+            }
 
             string playUrl = _deviceId is null
                 ? "https://api.spotify.com/v1/me/player/play"
@@ -98,8 +146,9 @@ public sealed class PlaySpotifySongTool : IAgentTool
 
             if (playResponse.IsSuccessStatusCode)
             {
-                _logger.LogInformation("Spotify: playing '{Name}' by {Artist} via Web API.", name, artist);
-                return $"Now playing '{name}' by {artist} on Spotify.";
+                _recentHistory?.Record(resolvedTrackId, historyTitle, primaryArtist);
+                _logger.LogInformation("Spotify: playing {Track} ({Uri}) via Web API.", displayLabel, uri);
+                return $"Now playing {displayLabel} on Spotify.";
             }
 
             string errorBody = await playResponse.Content.ReadAsStringAsync(cancellationToken);
@@ -111,13 +160,13 @@ public sealed class PlaySpotifySongTool : IAgentTool
 
             if (playResponse.StatusCode == HttpStatusCode.NotFound)
             {
-                return $"Could not play '{name}' by {artist}: no active Spotify device found. Open Spotify on the device you want to play on (e.g. phone, speaker, or web player) and try again.";
+                return $"Could not play {displayLabel}: no active Spotify device found. Open Spotify on the device you want to play on (e.g. phone, speaker, or web player) and try again.";
             }
 
             if (playResponse.StatusCode == HttpStatusCode.Forbidden &&
                 errorBody.Contains("PREMIUM_REQUIRED", StringComparison.OrdinalIgnoreCase))
             {
-                return $"Could not play '{name}' by {artist}: Spotify Premium is required for remote API playback.";
+                return $"Could not play {displayLabel}: Spotify Premium is required for remote API playback.";
             }
 
             return $"Spotify playback API call failed: {(int)playResponse.StatusCode} {playResponse.StatusCode}.";
