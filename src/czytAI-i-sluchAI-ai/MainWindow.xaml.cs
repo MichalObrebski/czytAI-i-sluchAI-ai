@@ -90,18 +90,19 @@ namespace czytAI_i_sluchAI_ai
             {
                 // 1. Read from Environment Variables
                 string? clientId = Environment.GetEnvironmentVariable("SPOTIFY_CLIENT_ID");
-                string? clientSecret = Environment.GetEnvironmentVariable("SPOTIFY_CLIENT_SECRET");
+                string? redirectUri = Environment.GetEnvironmentVariable("SPOTIFY_REDIRECT_URI");
+                string? deviceId = Environment.GetEnvironmentVariable("SPOTIFY_DEVICE_ID");
 
-                // 2. Validate they exist
-                if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
+                // 2. Validate required variables exist
+                if (string.IsNullOrWhiteSpace(clientId))
                 {
-                    ConversationTextBox.AppendText("System Error: SPOTIFY_CLIENT_ID or SPOTIFY_CLIENT_SECRET environment variables are missing.\r\n" +
-                                                   "Please set them in your system or Visual Studio launch profiles.\r\n\r\n");
+                    ConversationTextBox.AppendText("System Error: SPOTIFY_CLIENT_ID environment variable is missing.\r\n" +
+                                                   "Please set it in your .env file, system environment, or Visual Studio launch profiles.\r\n\r\n");
                     return; // Stop initialization
                 }
 
                 // 3. Initialize Agent
-                _agent = await LocalAgent.CreateSpotifyAgentAsync(clientId, clientSecret, _loggerFactory);
+                _agent = await LocalAgent.CreateSpotifyAgentAsync(clientId, _loggerFactory, redirectUri, deviceId);
                 _agent.ToolCalled += Agent_ToolCalled;
 
                 // 4. Re-enable UI

@@ -1,10 +1,12 @@
 ﻿using System;
-using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using czytAI_i_sluchAI_ai.Spotify;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -13,19 +15,25 @@ namespace czytAI_i_sluchAI_ai.Agent;
 public sealed class PlaySpotifySongTool : IAgentTool
 {
     private readonly HttpClient _httpClient;
-    private readonly string _accessToken;
+    private readonly SpotifyAuthService _authService;
+    private readonly string? _deviceId;
     private readonly ILogger<PlaySpotifySongTool> _logger;
 
-    public PlaySpotifySongTool(HttpClient httpClient, string accessToken, ILogger<PlaySpotifySongTool>? logger = null)
+    public PlaySpotifySongTool(
+        HttpClient httpClient,
+        SpotifyAuthService authService,
+        string? deviceId = null,
+        ILogger<PlaySpotifySongTool>? logger = null)
     {
-        _logger = logger ?? NullLogger<PlaySpotifySongTool>.Instance;
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-        _accessToken = accessToken ?? throw new ArgumentNullException(nameof(accessToken));
+        _authService = authService ?? throw new ArgumentNullException(nameof(authService));
+        _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim();
+        _logger = logger ?? NullLogger<PlaySpotifySongTool>.Instance;
     }
 
     public string Name => "play_spotify_song";
 
-    public string Description => "Searches for a song by title and plays it immediately in the local Spotify desktop app.";
+    public string Description => "Searches for a song by title and starts playback via the Spotify Web API on the active Spotify Connect device without opening the local desktop app.";
 
     public object ParametersSchema => new
     {
@@ -35,7 +43,7 @@ public sealed class PlaySpotifySongTool : IAgentTool
             song_title = new
             {
                 type = "string",
-                description = "The title of the song to play. If the user only asked for a mood or genre, make up a fitting, popular song title yourself and put it here."
+                description = "The track title and artist/composer to search and play on Spotify (e.g. 'Clair de Lune Claude Debussy' or 'Time Hans Zimmer')."
             }
         },
         required = new[] { "song_title" }
@@ -50,35 +58,69 @@ public sealed class PlaySpotifySongTool : IAgentTool
 
         string query = queryElement.GetString()!;
 
-        await LogAvailableDevicesAsync(cancellationToken);
-
         try
         {
-            string url = $"https://api.spotify.com/v1/search?q={Uri.EscapeDataString(query)}&type=track&limit=1";
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+            string searchUrl = $"https://api.spotify.com/v1/search?q={Uri.EscapeDataString(query)}&type=track&limit=1";
+            using var searchResponse = await SendAuthorizedAsync(
+                () => new HttpRequestMessage(HttpMethod.Get, searchUrl),
+                cancellationToken);
 
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode) return $"Spotify API call failed: {response.StatusCode}";
+            if (!searchResponse.IsSuccessStatusCode)
+            {
+                return $"Spotify search API call failed: {(int)searchResponse.StatusCode} {searchResponse.StatusCode}";
+            }
 
-            string jsonResponse = await response.Content.ReadAsStringAsync(cancellationToken);
+            string jsonResponse = await searchResponse.Content.ReadAsStringAsync(cancellationToken);
             using var doc = JsonDocument.Parse(jsonResponse);
 
             var items = doc.RootElement.GetProperty("tracks").GetProperty("items");
-            if (items.GetArrayLength() == 0) return $"No song found for '{query}'.";
+            if (items.GetArrayLength() == 0)
+            {
+                return $"No song found for '{query}'.";
+            }
 
             var track = items[0];
             string uri = track.GetProperty("uri").GetString()!;
             string name = track.GetProperty("name").GetString()!;
             string artist = track.GetProperty("artists")[0].GetProperty("name").GetString()!;
 
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = uri,
-                UseShellExecute = true
-            });
+            string playUrl = _deviceId is null
+                ? "https://api.spotify.com/v1/me/player/play"
+                : $"https://api.spotify.com/v1/me/player/play?device_id={Uri.EscapeDataString(_deviceId)}";
+            string playPayload = JsonSerializer.Serialize(new { uris = new[] { uri } });
 
-            return $"Successfully launched Spotify and playing '{name}' by {artist}.";
+            using var playResponse = await SendAuthorizedAsync(
+                () => new HttpRequestMessage(HttpMethod.Put, playUrl)
+                {
+                    Content = new StringContent(playPayload, Encoding.UTF8, "application/json")
+                },
+                cancellationToken);
+
+            if (playResponse.IsSuccessStatusCode)
+            {
+                _logger.LogInformation("Spotify: playing '{Name}' by {Artist} via Web API.", name, artist);
+                return $"Now playing '{name}' by {artist} on Spotify.";
+            }
+
+            string errorBody = await playResponse.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogWarning(
+                "Spotify: playback request failed with {StatusCode} {Status}. {Body}",
+                (int)playResponse.StatusCode,
+                playResponse.StatusCode,
+                errorBody);
+
+            if (playResponse.StatusCode == HttpStatusCode.NotFound)
+            {
+                return $"Could not play '{name}' by {artist}: no active Spotify device found. Open Spotify on the device you want to play on (e.g. phone, speaker, or web player) and try again.";
+            }
+
+            if (playResponse.StatusCode == HttpStatusCode.Forbidden &&
+                errorBody.Contains("PREMIUM_REQUIRED", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"Could not play '{name}' by {artist}: Spotify Premium is required for remote API playback.";
+            }
+
+            return $"Spotify playback API call failed: {(int)playResponse.StatusCode} {playResponse.StatusCode}.";
         }
         catch (Exception ex)
         {
@@ -86,46 +128,25 @@ public sealed class PlaySpotifySongTool : IAgentTool
         }
     }
 
-    /// <summary>
-    /// Logs the user's available Spotify Connect devices.
-    /// Never throws: a failure here must not stop the song from playing.
-    /// </summary>
-    private async Task LogAvailableDevicesAsync(CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendAuthorizedAsync(
+        Func<HttpRequestMessage> requestFactory,
+        CancellationToken cancellationToken)
     {
-        try
+        string accessToken = await _authService.GetAccessTokenAsync(cancellationToken);
+        using var request = requestFactory();
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        var response = await _httpClient.SendAsync(request, cancellationToken);
+        if (response.StatusCode != HttpStatusCode.Unauthorized)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.spotify.com/v1/me/player/devices");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
-
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            string body = await response.Content.ReadAsStringAsync(cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("Spotify: could not list devices: {StatusCode} {Status}. {Body}", (int)response.StatusCode, response.StatusCode, body);
-                return;
-            }
-
-            using var doc = JsonDocument.Parse(body);
-            var devices = doc.RootElement.GetProperty("devices");
-            _logger.LogInformation("Spotify: available devices: {Count}", devices.GetArrayLength());
-
-            foreach (var device in devices.EnumerateArray())
-            {
-                string? id = device.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
-                string? name = device.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
-                string? type = device.TryGetProperty("type", out var typeEl) ? typeEl.GetString() : null;
-                bool isActive = device.TryGetProperty("is_active", out var activeEl) && activeEl.GetBoolean();
-                string volume = device.TryGetProperty("volume_percent", out var volEl) && volEl.ValueKind == JsonValueKind.Number
-                    ? $"{volEl.GetInt32()}%"
-                    : "n/a";
-
-                _logger.LogInformation("Spotify:   - {Name} ({Type}), active: {IsActive}, volume: {Volume}, id: {Id}", name, type, isActive, volume, id);
-            }
+            return response;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Spotify: error while listing devices: {Message}", ex.Message);
-        }
+
+        response.Dispose();
+
+        string refreshedToken = await _authService.GetAccessTokenAsync(cancellationToken, forceRefresh: true);
+        using var retryRequest = requestFactory();
+        retryRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", refreshedToken);
+        return await _httpClient.SendAsync(retryRequest, cancellationToken);
     }
 }
