@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
 
-namespace czytAI_i_sluchAI_ai.Logging;
+namespace czytAI_i_sluchAI_ai.Infrastructure.Logging;
 
 /// <summary>
 /// Forwards formatted log lines to a callback. Knows nothing about WPF:

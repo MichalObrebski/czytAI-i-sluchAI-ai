@@ -1,13 +1,10 @@
-using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace czytAI_i_sluchAI_ai.Spotify;
+namespace czytAI_i_sluchAI_ai.Services.Spotify;
 
 /// <summary>
 /// Tracks recently played songs (persisted in LocalAppData) to prevent repeating tracks
@@ -38,11 +35,12 @@ public sealed class RecentTrackHistory
         _entries = LoadEntries();
     }
 
-    public void Record(string? trackId, string displayTitle, string? primaryArtist = null)
+    /// <summary>Remembers a track that was just played, as the newest entry.</summary>
+    public void Record(SpotifyTrack track)
     {
-        string normalizedId = NormalizeTrackId(trackId);
-        string title = displayTitle.Trim();
-        string artist = primaryArtist?.Trim() ?? string.Empty;
+        string normalizedId = SpotifyTrack.NormalizeId(track.Id);
+        string title = track.Artist.Length > 0 ? $"{track.Name} - {track.Artist}" : track.Name;
+        string artist = track.PrimaryArtist;
 
         if (normalizedId.Length == 0 && title.Length == 0)
         {
@@ -72,6 +70,7 @@ public sealed class RecentTrackHistory
         }
     }
 
+    /// <summary>Ids of all remembered tracks, so they are not suggested again.</summary>
     public HashSet<string> GetExcludedTrackIds()
     {
         lock (_lock)
@@ -83,6 +82,7 @@ public sealed class RecentTrackHistory
         }
     }
 
+    /// <summary>Main artists of the last few tracks, to avoid the same artist back-to-back.</summary>
     public HashSet<string> GetRecentArtists()
     {
         lock (_lock)
@@ -95,6 +95,9 @@ public sealed class RecentTrackHistory
         }
     }
 
+    /// <summary>
+    /// Text for the system prompt that lists recent tracks, or null when there are none.
+    /// </summary>
     public string? FormatPromptContext()
     {
         lock (_lock)
@@ -162,20 +165,6 @@ public sealed class RecentTrackHistory
         {
             _logger.LogWarning(ex, "Spotify history: could not save {Path}.", _storagePath);
         }
-    }
-
-    private static string NormalizeTrackId(string? trackId)
-    {
-        if (string.IsNullOrWhiteSpace(trackId))
-        {
-            return string.Empty;
-        }
-
-        string trimmed = trackId.Trim();
-        const string prefix = "spotify:track:";
-        return trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-            ? trimmed[prefix.Length..]
-            : trimmed;
     }
 
     private sealed class PlayedTrackEntry

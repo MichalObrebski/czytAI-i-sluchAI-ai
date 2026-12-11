@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -9,18 +7,22 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace czytAI_i_sluchAI_ai.Spotify;
+namespace czytAI_i_sluchAI_ai.Services.Spotify;
 
 /// <summary>
-/// Manages Spotify user OAuth (Authorization Code Flow with PKCE),
-/// persists refresh tokens in LocalAppData, and automatically refreshes expired access tokens.
+/// Signs the user in to Spotify (Authorization Code Flow with PKCE), keeps the token in
+/// LocalAppData and refreshes it automatically when it expires.
 /// </summary>
-public sealed class SpotifyAuthService
+/// <remarks>
+/// A user token is needed to control playback on the user's devices
+/// (<see cref="SpotifyConnectPlayer"/>). Spotify allows that only for Premium accounts, and an
+/// app in development mode only for users added in the dashboard's User Management.
+/// The redirect URI must be registered in the app's settings in the Spotify dashboard.
+/// </remarks>
+public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
 {
     public const string DefaultRedirectUri = "http://127.0.0.1:5000/callback";
     private const string AuthorizeEndpoint = "https://accounts.spotify.com/authorize";
@@ -33,17 +35,17 @@ public sealed class SpotifyAuthService
     private readonly string _clientId;
     private readonly Uri _redirectUri;
     private readonly string _tokenCachePath;
-    private readonly ILogger<SpotifyAuthService> _logger;
+    private readonly ILogger<SpotifyUserAuthenticator> _logger;
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
 
     private CachedToken? _cachedToken;
 
-    public SpotifyAuthService(
+    public SpotifyUserAuthenticator(
         HttpClient httpClient,
         string clientId,
         string? redirectUri = null,
         string? tokenCachePath = null,
-        ILogger<SpotifyAuthService>? logger = null)
+        ILogger<SpotifyUserAuthenticator>? logger = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         if (string.IsNullOrWhiteSpace(clientId))
@@ -57,7 +59,7 @@ public sealed class SpotifyAuthService
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "czytAI-i-sluchAI-ai",
             "spotify-token.json");
-        _logger = logger ?? NullLogger<SpotifyAuthService>.Instance;
+        _logger = logger ?? NullLogger<SpotifyUserAuthenticator>.Instance;
     }
 
     public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default, bool forceRefresh = false)

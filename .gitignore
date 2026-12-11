@@ -5,3 +5,6 @@ src/.vs
 
 # Klucze API
 .env
+
+# Ustawienia Visual Studio konkretnego użytkownika
+*.csproj.user

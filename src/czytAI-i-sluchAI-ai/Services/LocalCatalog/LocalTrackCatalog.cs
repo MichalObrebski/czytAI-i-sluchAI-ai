@@ -1,14 +1,14 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text;
 using Microsoft.Extensions.Logging;
 
-namespace czytAI_i_sluchAI_ai.Spotify;
+using czytAI_i_sluchAI_ai.Services.Spotify;
 
-public sealed record SpotifyCatalogTrack(
+namespace czytAI_i_sluchAI_ai.Services.LocalCatalog;
+
+/// <summary>A track of the local catalog with its Spotify audio features (0–1 scales, tempo in BPM).</summary>
+public sealed record LocalTrack(
     string TrackId,
     string TrackName,
     string Artists,
@@ -24,7 +24,8 @@ public sealed record SpotifyCatalogTrack(
     float Tempo,
     HashSet<string> Genres);
 
-public sealed record SpotifyCatalogQuery(
+/// <summary>What to look for in the local catalog; every criterion is optional.</summary>
+public sealed record LocalCatalogQuery(
     IReadOnlyList<string>? Genres = null,
     float? Energy = null,
     float? Valence = null,
@@ -40,18 +41,18 @@ public sealed record SpotifyCatalogQuery(
     IReadOnlySet<string>? ExcludedArtists = null);
 
 /// <summary>
-/// Lightweight in-memory audio-feature catalog loaded from Data/spotify_songs.csv
-/// for fast RAG retrieval without an external database.
+/// In-memory catalog of tracks with audio features, loaded from Data/spotify_songs.csv.
+/// Lets the model retrieve fitting tracks (RAG) without an external database or API.
 /// </summary>
-public sealed class SpotifyCatalog
+public sealed class LocalTrackCatalog
 {
-    private readonly List<SpotifyCatalogTrack> _tracks;
-    private readonly Dictionary<string, SpotifyCatalogTrack> _tracksById;
+    private readonly List<LocalTrack> _tracks;
+    private readonly Dictionary<string, LocalTrack> _tracksById;
     private readonly HashSet<string> _availableGenres;
 
-    private SpotifyCatalog(
-        List<SpotifyCatalogTrack> tracks,
-        Dictionary<string, SpotifyCatalogTrack> tracksById,
+    private LocalTrackCatalog(
+        List<LocalTrack> tracks,
+        Dictionary<string, LocalTrack> tracksById,
         HashSet<string> availableGenres)
     {
         _tracks = tracks;
@@ -63,72 +64,39 @@ public sealed class SpotifyCatalog
 
     public IReadOnlySet<string> AvailableGenres => _availableGenres;
 
-    public bool TryGetById(string trackId, out SpotifyCatalogTrack track)
+    /// <summary>
+    /// Where the catalog is expected: the build copies Data/spotify_songs.csv next to the
+    /// executable (see the .csproj).
+    /// </summary>
+    public static string DefaultCsvPath { get; } = Path.Combine(AppContext.BaseDirectory, "Data", "spotify_songs.csv");
+
+    public bool TryGetById(string trackIdOrUri, out LocalTrack track)
     {
-        if (string.IsNullOrWhiteSpace(trackId))
+        if (string.IsNullOrWhiteSpace(trackIdOrUri))
         {
             track = default!;
             return false;
         }
 
-        string normalized = trackId.Trim();
-        const string prefix = "spotify:track:";
-        if (normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[prefix.Length..];
-        }
-
-        return _tracksById.TryGetValue(normalized, out track!);
+        return _tracksById.TryGetValue(SpotifyTrack.NormalizeId(trackIdOrUri), out track!);
     }
 
-    public static string GetPrimaryArtist(string artists)
-    {
-        if (string.IsNullOrWhiteSpace(artists))
-        {
-            return string.Empty;
-        }
-
-        int comma = artists.IndexOf(',');
-        return (comma >= 0 ? artists[..comma] : artists).Trim();
-    }
-
-    public static string? FindDefaultCsvPath()
-    {
-        var baseDirCandidate = Path.Combine(AppContext.BaseDirectory, "Data", "spotify_songs.csv");
-        if (File.Exists(baseDirCandidate))
-        {
-            return baseDirCandidate;
-        }
-
-        // Fallback when running from bin/Debug or bin/Release without copied CSV.
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        for (int i = 0; i < 6 && dir is not null; i++, dir = dir.Parent)
-        {
-            var candidate = Path.Combine(dir.FullName, "Data", "spotify_songs.csv");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        return null;
-    }
-
-    public static SpotifyCatalog LoadFromCsv(string csvPath, ILogger? logger = null)
+    /// <summary>Reads the CSV; a track listed under several genres becomes one entry with all of them.</summary>
+    public static LocalTrackCatalog LoadFromCsv(string csvPath, ILogger? logger = null)
     {
         if (!File.Exists(csvPath))
         {
             throw new FileNotFoundException("Spotify catalog CSV not found.", csvPath);
         }
 
-        var byId = new Dictionary<string, SpotifyCatalogTrack>(StringComparer.Ordinal);
+        var byId = new Dictionary<string, LocalTrack>(StringComparer.Ordinal);
         var availableGenres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         using var reader = new StreamReader(csvPath, Encoding.UTF8);
         string? headerLine = reader.ReadLine();
         if (string.IsNullOrWhiteSpace(headerLine))
         {
-            return new SpotifyCatalog([], byId, availableGenres);
+            return new LocalTrackCatalog([], byId, availableGenres);
         }
 
         var headers = ParseCsvLine(headerLine);
@@ -212,7 +180,7 @@ public sealed class SpotifyCatalog
             string albumName = fields[idxAlbum].Trim();
             bool isExplicit = string.Equals(fields[idxExplicit].Trim(), "true", StringComparison.OrdinalIgnoreCase);
 
-            byId[trackId] = new SpotifyCatalogTrack(
+            byId[trackId] = new LocalTrack(
                 TrackId: trackId,
                 TrackName: trackName,
                 Artists: artists,
@@ -234,10 +202,14 @@ public sealed class SpotifyCatalog
             "Spotify catalog: loaded {TrackCount} unique tracks across {GenreCount} genres.",
             tracks.Count,
             availableGenres.Count);
-        return new SpotifyCatalog(tracks, byId, availableGenres);
+        return new LocalTrackCatalog(tracks, byId, availableGenres);
     }
 
-    public IReadOnlyList<SpotifyCatalogTrack> Search(SpotifyCatalogQuery query)
+    /// <summary>
+    /// Ranks tracks by how close their audio features are to the query and returns a varied
+    /// shortlist (at most one track per artist, sampled so repeated queries differ).
+    /// </summary>
+    public IReadOnlyList<LocalTrack> Search(LocalCatalogQuery query)
     {
         int limit = Math.Clamp(query.Limit, 1, 15);
         int minPopularity = Math.Clamp(query.MinPopularity, 0, 100);
@@ -263,7 +235,7 @@ public sealed class SpotifyCatalog
             || query.Danceability.HasValue
             || query.Tempo.HasValue;
 
-        IEnumerable<SpotifyCatalogTrack> candidates = _tracks;
+        IEnumerable<LocalTrack> candidates = _tracks;
 
         if (query.ExcludeExplicit)
         {
@@ -296,7 +268,7 @@ public sealed class SpotifyCatalog
         }
 
         // Apply popularity floor only if enough tracks survive it.
-        var candidateList = candidates as List<SpotifyCatalogTrack> ?? candidates.ToList();
+        var candidateList = candidates as List<LocalTrack> ?? candidates.ToList();
         if (minPopularity > 0)
         {
             var popularEnough = candidateList.Where(t => t.Popularity >= minPopularity).ToList();
@@ -310,7 +282,7 @@ public sealed class SpotifyCatalog
         if (query.ExcludedArtists is { Count: > 0 })
         {
             var freshArtists = candidateList
-                .Where(t => !query.ExcludedArtists.Contains(GetPrimaryArtist(t.Artists)))
+                .Where(t => !query.ExcludedArtists.Contains(SpotifyTrack.PrimaryArtistOf(t.Artists)))
                 .ToList();
             if (freshArtists.Count >= limit)
             {
@@ -326,12 +298,12 @@ public sealed class SpotifyCatalog
         // Build a diverse top-K pool (max 1 track per primary artist) and sample from it
         // so consecutive pages of the same book get fresh, equally fitting shortlists.
         int poolSize = Math.Max(limit * 6, 48);
-        var diversePool = new List<(SpotifyCatalogTrack Track, float Score)>(poolSize);
+        var diversePool = new List<(LocalTrack Track, float Score)>(poolSize);
         var seenArtists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var item in ranked)
         {
-            string primaryArtist = GetPrimaryArtist(item.Track.Artists);
+            string primaryArtist = SpotifyTrack.PrimaryArtistOf(item.Track.Artists);
             if (primaryArtist.Length > 0 && !seenArtists.Add(primaryArtist))
             {
                 continue;
@@ -352,11 +324,11 @@ public sealed class SpotifyCatalog
         return WeightedSampleWithoutReplacement(diversePool, limit);
     }
 
-    private static List<SpotifyCatalogTrack> WeightedSampleWithoutReplacement(
-        List<(SpotifyCatalogTrack Track, float Score)> pool,
+    private static List<LocalTrack> WeightedSampleWithoutReplacement(
+        List<(LocalTrack Track, float Score)> pool,
         int count)
     {
-        var remaining = new List<(SpotifyCatalogTrack Track, float Score, double Weight)>(pool.Count);
+        var remaining = new List<(LocalTrack Track, float Score, double Weight)>(pool.Count);
         double decay = Math.Max(count, 4);
         for (int i = 0; i < pool.Count; i++)
         {
@@ -364,7 +336,7 @@ public sealed class SpotifyCatalog
             remaining.Add((pool[i].Track, pool[i].Score, weight));
         }
 
-        var picked = new List<(SpotifyCatalogTrack Track, float Score)>(count);
+        var picked = new List<(LocalTrack Track, float Score)>(count);
         for (int n = 0; n < count && remaining.Count > 0; n++)
         {
             double totalWeight = 0;
@@ -398,8 +370,8 @@ public sealed class SpotifyCatalog
     }
 
     private static float ComputeDistanceScore(
-        SpotifyCatalogTrack track,
-        SpotifyCatalogQuery query,
+        LocalTrack track,
+        LocalCatalogQuery query,
         HashSet<string> requestedGenres,
         string[] keywordTokens)
     {
@@ -467,7 +439,7 @@ public sealed class SpotifyCatalog
         return score;
     }
 
-    private static int CountKeywordMatches(SpotifyCatalogTrack track, string[] tokens)
+    private static int CountKeywordMatches(LocalTrack track, string[] tokens)
     {
         int hits = 0;
         foreach (string token in tokens)
