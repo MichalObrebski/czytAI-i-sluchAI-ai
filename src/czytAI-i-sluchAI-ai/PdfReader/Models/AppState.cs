@@ -15,6 +15,9 @@ public sealed class AppState
     public bool IsSidebarOpen { get; set; } = true;
     public bool IsAgentPanelOpen { get; set; } = true;
     public bool IsAutoSyncEnabled { get; set; } = true;
+    public string? PersonalizationStrength { get; set; }
+    public bool? IsInstrumentalOnly { get; set; }
+    public bool IsQueueExpanded { get; set; } = true;
     public bool IsSinglePageMode { get; set; }
     public double WindowWidth { get; set; } = 1220;
     public double WindowHeight { get; set; } = 820;
