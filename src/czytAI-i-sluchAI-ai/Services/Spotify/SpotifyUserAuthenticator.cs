@@ -27,7 +27,9 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
     public const string DefaultRedirectUri = "http://127.0.0.1:5000/callback";
     private const string AuthorizeEndpoint = "https://accounts.spotify.com/authorize";
     private const string TokenEndpoint = "https://accounts.spotify.com/api/token";
-    private const string RequiredScopes = "user-modify-playback-state";
+    // Starting playback, and listing devices to pick one when none is active (SpotifyConnectPlayer).
+    // A cached token with other scopes is not reused, so changing this asks the user once more.
+    private const string RequiredScopes = "user-modify-playback-state user-read-playback-state";
     private static readonly TimeSpan ExpirySafetyMargin = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan InteractiveAuthTimeout = TimeSpan.FromMinutes(3);
 
