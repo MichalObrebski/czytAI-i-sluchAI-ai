@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace czytAI_i_sluchAI_ai.Agent;
+namespace czytAI_i_sluchAI_ai.Agents;
 
 public interface IAgentTool
 {
