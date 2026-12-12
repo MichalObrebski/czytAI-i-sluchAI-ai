@@ -68,7 +68,7 @@ public sealed class SearchLocalCatalogTool : IAgentTool
             keywords = new
             {
                 type = "string",
-                description = "Optional words to boost/match against track title, artist, album, or genre."
+                description = "Optional words to boost/match against track title, artist, album, or genre. Omit for pure mood/audio-feature matching; use only for specific worlds, eras, or themes."
             },
             min_popularity = new
             {
@@ -78,7 +78,7 @@ public sealed class SearchLocalCatalogTool : IAgentTool
             limit = new
             {
                 type = "integer",
-                description = "Number of candidate tracks to return (1-15, default 8)."
+                description = "Number of candidate tracks to return (1-15, default 8). Use 10 when selecting multiple cohesive tracks for a soundtrack queue."
             }
         },
         required = Array.Empty<string>()
