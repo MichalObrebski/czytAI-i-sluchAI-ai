@@ -15,7 +15,7 @@ namespace czytAI_i_sluchAI_ai.Agents;
 public abstract class Agent
 {
     // Upper bound of model calls per prompt, so a model that keeps calling tools cannot loop forever.
-    private const int MaxToolIterations = 10;
+    private const int MaxToolIterations = 15;
 
     private readonly ISystemPromptProvider _systemPrompt;
 

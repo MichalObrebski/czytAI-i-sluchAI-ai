@@ -10,6 +10,8 @@ using czytAI_i_sluchAI_ai.Infrastructure.Logging;
 using czytAI_i_sluchAI_ai.MVVM.Models;
 using czytAI_i_sluchAI_ai.MVVM.ViewModels;
 using czytAI_i_sluchAI_ai.MVVM.Views;
+using czytAI_i_sluchAI_ai.PdfReader.Native;
+using czytAI_i_sluchAI_ai.PdfReader.Services;
 using czytAI_i_sluchAI_ai.Services.LocalCatalog;
 using czytAI_i_sluchAI_ai.Services.Spotify;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,16 +28,43 @@ public partial class App : Application
 {
     private ServiceProvider? _services;
 
+    public static bool IsDarkTheme { get; private set; }
+
+    public static void ApplyTheme(bool isDark)
+    {
+        IsDarkTheme = isDark;
+        if (Current is null)
+        {
+            return;
+        }
+
+        var merged = Current.Resources.MergedDictionaries;
+        if (merged.Count == 0)
+        {
+            return;
+        }
+
+        string uri = isDark ? "PdfReader/Themes/DarkTheme.xaml" : "PdfReader/Themes/LightTheme.xaml";
+        merged[0] = new ResourceDictionary { Source = new Uri(uri, UriKind.Relative) };
+
+        foreach (Window window in Current.Windows)
+        {
+            WindowTitleBarHelper.ApplyDarkTitleBar(window, isDark);
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        // Keys must be loaded before any registration below reads the environment variables.
+        // Keys and optional settings must be loaded before any registration below reads them.
         SecretsLoader.Load();
 
         _services = ConfigureServices().BuildServiceProvider();
 
         var window = _services.GetRequiredService<MainWindow>();
+        string? initialPdfPath = e.Args.FirstOrDefault(File.Exists);
+        window.SetInitialPdfPath(initialPdfPath);
         MainWindow = window;
         window.Show();
 
@@ -44,7 +73,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        // Disposes what the container created, such as the loggers and the HttpClient.
+        // Disposes what the container created, such as loggers, HttpClient, coordinator, and PDFium handle.
         _services?.Dispose();
         base.OnExit(e);
     }
@@ -99,12 +128,23 @@ public partial class App : Application
 
         services.AddSingleton<SpotifyWebApiClient>();
         services.AddSingleton<RecentTrackHistory>(sp => new RecentTrackHistory(logger: sp.GetRequiredService<ILogger<RecentTrackHistory>>()));
+        services.AddSingleton<SoundtrackQueue>();
         services.AddSingleton<ISystemPromptProvider, SystemPromptProvider>();
+
+        // Built-in PDF reader services & lookahead reading coordinator.
+        int? configuredWindowSize = int.TryParse(Environment.GetEnvironmentVariable("PDF_PAGE_WINDOW_SIZE"), out int parsedWindowSize)
+            ? parsedWindowSize
+            : null;
+        services.AddSingleton<PdfDocumentService>();
+        services.AddSingleton(sp => new PdfReadingContext(sp.GetRequiredService<PdfDocumentService>(), configuredWindowSize));
+        services.AddSingleton<ReadingSoundtrackCoordinator>();
 
         // Tools the model may call. Adding a tool means registering it here.
         services.AddSingleton<IAgentTool, SearchSpotifyTool>();
+        services.AddSingleton<IAgentTool, StartSoundtrackQueueTool>();
         services.AddSingleton<IAgentTool, PlaySpotifySongTool>();
-        services.AddSingleton<IAgentTool, ReadScreenTextTool>();
+        services.AddSingleton<IAgentTool, QueueSpotifySongTool>();
+        services.AddSingleton<IAgentTool, ReadPdfPagesTool>();
 
         // The local catalog (RAG) is optional: without the database the app runs without the
         // search_local_catalog tool.
@@ -128,6 +168,9 @@ public partial class App : Application
         // Window.
         services.AddSingleton(sp => new MainViewModel(
             sp.GetRequiredService<ConversationLog>(),
+            sp.GetRequiredService<SoundtrackQueue>(),
+            sp.GetRequiredService<PdfReadingContext>(),
+            sp.GetRequiredService<ReadingSoundtrackCoordinator>(),
             cancellationToken => CreateAgentAsync(sp, cancellationToken)));
         services.AddSingleton<MainWindow>();
 

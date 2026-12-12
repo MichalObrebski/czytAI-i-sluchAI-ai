@@ -11,4 +11,10 @@ public sealed record PlaybackResult(bool Started, string Message);
 public interface ISpotifyPlayer
 {
     Task<PlaybackResult> PlayAsync(SpotifyTrack track, CancellationToken cancellationToken);
+
+    Task<PlaybackResult> PlayQueueAsync(IReadOnlyList<SpotifyTrack> tracks, CancellationToken cancellationToken);
+
+    Task<PlaybackResult> QueueAsync(SpotifyTrack track, CancellationToken cancellationToken);
+
+    Task ClearQueueAsync(CancellationToken cancellationToken);
 }
