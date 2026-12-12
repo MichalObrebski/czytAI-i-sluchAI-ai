@@ -12,6 +12,7 @@ using czytAI_i_sluchAI_ai.MVVM.Models;
 using czytAI_i_sluchAI_ai.MVVM.ViewModels;
 using czytAI_i_sluchAI_ai.MVVM.Views;
 using czytAI_i_sluchAI_ai.Services.LocalCatalog;
+using czytAI_i_sluchAI_ai.Services.ScreenText;
 using czytAI_i_sluchAI_ai.Services.Spotify;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -109,6 +110,7 @@ public partial class App : Application
 
         services.AddSingleton(sp => new MainViewModel(
             sp.GetRequiredService<ConversationLog>(),
+            sp.GetRequiredService<IScreenTextReader>(),
             cancellationToken => CreateAgentAsync(sp, cancellationToken)));
         services.AddSingleton<MainWindow>();
 
@@ -135,12 +137,17 @@ public partial class App : Application
             ConfigureServices(builder.Services);
             builder.Logging.AddProvider(new CallbackLoggerProvider(line => Console.Error.WriteLine(line)));
 
+            // Only MCP clients may let the model read the screen by itself; they also get the
+            // screen_text prompt, which hands the text over when the user picks it.
+            builder.Services.AddSingleton<IAgentTool, ReadScreenTextTool>();
+
             // ── MCP server: the transport is chosen here; the tools are all IAgentTool registrations.
             // For HTTP instead of stdio, use the ModelContextProtocol.AspNetCore package and WithHttpTransport().
             builder.Services
                 .AddMcpServer()
                 .WithStdioServerTransport()
-                .WithAgentTools();
+                .WithAgentTools()
+                .WithPrompts<ScreenTextMcpPrompt>();
 
             using var host = builder.Build();
             await host.RunAsync();
@@ -189,11 +196,14 @@ public partial class App : Application
         services.AddSingleton<SpotifyWebApiClient>();
         services.AddSingleton<RecentTrackHistory>(sp => new RecentTrackHistory(logger: sp.GetRequiredService<ILogger<RecentTrackHistory>>()));
 
-        // Tools the model may call; the MCP server exposes the same ones.
+        // Screen text extraction (OCR). The window sends its result in the user's message;
+        // the MCP server hands it over as a prompt and through the read_screen_text tool.
+        services.AddSingleton<IScreenTextReader, TesseractScreenTextReader>();
+
+        // Tools the model may call; the MCP server exposes the same ones, plus read_screen_text.
         // Adding a tool means registering it here.
         services.AddSingleton<IAgentTool, SearchSpotifyTool>();
         services.AddSingleton<IAgentTool, PlaySpotifySongTool>();
-        services.AddSingleton<IAgentTool, ReadScreenTextTool>();
 
         // The local catalog (RAG) is optional: without the database the app runs without the
         // search_local_catalog tool.

@@ -3,7 +3,7 @@
   <assemblyIdentity version="1.0.0.0" name="czytAI-i-sluchAI-ai.app"/>
   <!--
     System DPI awareness, the same WPF would set when it creates the first window.
-    Declared here so it also holds in MCP mode, where no window is created: read_screen_text
+    Declared here so it also holds in MCP mode, where no window is created: TesseractScreenTextReader
     measures the screen with GetSystemMetrics, which in a DPI-unaware process reports scaled
     sizes and would crop the screenshot when Windows display scaling is above 100%.
   -->
