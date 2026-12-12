@@ -77,24 +77,24 @@ public partial class App : Application
         // ── Spotify playback: keep one of the two options ───────────────────────────────────
         // A) Open the track on this computer (desktop app, or web player in the browser).
         //    No user sign-in and no Premium needed; uses SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET.
-        services.AddSingleton<ISpotifyAccessTokenProvider>(sp => new SpotifyClientCredentialsTokenProvider(
-            RequireEnvironmentVariable("SPOTIFY_CLIENT_ID", "Add it to the .env file."),
-            RequireEnvironmentVariable("SPOTIFY_CLIENT_SECRET", "Add it to the .env file."),
-            sp.GetRequiredService<HttpClient>()));
-        services.AddSingleton<ISpotifyPlayer, SpotifyLinkPlayer>();
+        // services.AddSingleton<ISpotifyAccessTokenProvider>(sp => new SpotifyClientCredentialsTokenProvider(
+        //     RequireEnvironmentVariable("SPOTIFY_CLIENT_ID", "Add it to the .env file."),
+        //     RequireEnvironmentVariable("SPOTIFY_CLIENT_SECRET", "Add it to the .env file."),
+        //     sp.GetRequiredService<HttpClient>()));
+        // services.AddSingleton<ISpotifyPlayer, SpotifyLinkPlayer>();
         //
         // B) Play on the user's Spotify device (phone, speaker, desktop app) through the Web API.
         //    Needs a one-time browser sign-in and a Premium account; uses SPOTIFY_CLIENT_ID and
-        //    the optional SPOTIFY_REDIRECT_URI and SPOTIFY_DEVICE_ID. Replace the two registrations above with:
-        // services.AddSingleton<ISpotifyAccessTokenProvider>(sp => new SpotifyUserAuthenticator(
-        //     sp.GetRequiredService<HttpClient>(),
-        //     RequireEnvironmentVariable("SPOTIFY_CLIENT_ID", "Add it to the .env file."),
-        //     Environment.GetEnvironmentVariable("SPOTIFY_REDIRECT_URI"),
-        //     logger: sp.GetRequiredService<ILogger<SpotifyUserAuthenticator>>()));
-        // services.AddSingleton<ISpotifyPlayer>(sp => new SpotifyConnectPlayer(
-        //     sp.GetRequiredService<SpotifyWebApiClient>(),
-        //     Environment.GetEnvironmentVariable("SPOTIFY_DEVICE_ID"),
-        //     sp.GetRequiredService<ILogger<SpotifyConnectPlayer>>()));
+        //    the optional SPOTIFY_REDIRECT_URI and SPOTIFY_DEVICE_ID.
+        services.AddSingleton<ISpotifyAccessTokenProvider>(sp => new SpotifyUserAuthenticator(
+            sp.GetRequiredService<HttpClient>(),
+            RequireEnvironmentVariable("SPOTIFY_CLIENT_ID", "Add it to the .env file."),
+            Environment.GetEnvironmentVariable("SPOTIFY_REDIRECT_URI"),
+            logger: sp.GetRequiredService<ILogger<SpotifyUserAuthenticator>>()));
+        services.AddSingleton<ISpotifyPlayer>(sp => new SpotifyConnectPlayer(
+            sp.GetRequiredService<SpotifyWebApiClient>(),
+            Environment.GetEnvironmentVariable("SPOTIFY_DEVICE_ID"),
+            sp.GetRequiredService<ILogger<SpotifyConnectPlayer>>()));
         // ─────────────────────────────────────────────────────────────────────────────────────
 
         services.AddSingleton<SpotifyWebApiClient>();
