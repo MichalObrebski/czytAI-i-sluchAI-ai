@@ -1,8 +1,13 @@
 ﻿<Application x:Class="czytAI_i_sluchAI_ai.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:czytAI_i_sluchAI_ai">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
-         
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="PdfReader/Themes/LightTheme.xaml" />
+                <ResourceDictionary Source="PdfReader/Themes/Icons.xaml" />
+                <ResourceDictionary Source="PdfReader/Themes/Styles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>

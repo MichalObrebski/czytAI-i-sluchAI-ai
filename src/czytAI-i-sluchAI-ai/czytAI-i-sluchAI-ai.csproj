@@ -14,12 +14,10 @@
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="11.1.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.1" />
-    <PackageReference Include="Tesseract" Version="5.2.0" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- OCR language data, read by ReadScreenTextTool from the folder next to the executable. -->
-    <None Include="tessdata\**" CopyToOutputDirectory="PreserveNewest" />
     <!-- Agent prompts, embedded under their bare file name and read by SystemPromptProvider. -->
     <EmbeddedResource Include="Agents\Prompts\*.md" LogicalName="%(Filename)%(Extension)" />
     <None Include=".env" Condition="Exists('.env')">

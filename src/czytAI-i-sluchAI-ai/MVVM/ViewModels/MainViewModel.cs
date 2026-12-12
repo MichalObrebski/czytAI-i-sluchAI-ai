@@ -1,48 +1,104 @@
 using czytAI_i_sluchAI_ai.Agents;
 using czytAI_i_sluchAI_ai.Core;
 using czytAI_i_sluchAI_ai.MVVM.Models;
+using czytAI_i_sluchAI_ai.PdfReader.Services;
+using czytAI_i_sluchAI_ai.Services.Spotify;
 
 namespace czytAI_i_sluchAI_ai.MVVM.ViewModels;
 
 /// <summary>
-/// State and actions of the main window: the prompt being typed and sending prompts to the
-/// agent. The conversation text itself lives in <see cref="ConversationLog"/>.
-/// Knows nothing about WPF controls.
+/// State and actions for the AI soundtrack panel: structured chat messages, separate technical
+/// logs, prompt input, live queue mirror, lookahead window size, and serialized agent calls.
 /// </summary>
 public sealed class MainViewModel : ObservableObject
 {
-    private const string PresetPrompt = "Read the lecture on my screen and determine its core subject and vibe. To give me maximum immersion while I consume the text, play a specific, perfectly fitting background song.";
-
     private readonly ConversationLog _log;
+    private readonly SoundtrackQueue _queue;
+    private readonly PdfReadingContext _readingContext;
+    private readonly ReadingSoundtrackCoordinator _coordinator;
     private readonly Func<CancellationToken, Task<Agent>> _agentFactory;
+    private readonly SemaphoreSlim _agentGate = new(1, 1);
+    private readonly object _chatLock = new();
+    private readonly List<ChatMessage> _chatMessages = [];
 
     private Agent? _agent;
     private string _promptText = string.Empty;
-    private bool _showConversation = true;
+    private string _statusText = "Starting...";
 
-    /// <param name="agentFactory">
-    /// Creates the agent. Any exception it throws is shown in the conversation as an error,
-    /// so its message should tell the user what to fix (for example, a missing key).
-    /// </param>
-    public MainViewModel(ConversationLog log, Func<CancellationToken, Task<Agent>> agentFactory)
+    public MainViewModel(
+        ConversationLog log,
+        SoundtrackQueue queue,
+        PdfReadingContext readingContext,
+        ReadingSoundtrackCoordinator coordinator,
+        Func<CancellationToken, Task<Agent>> agentFactory)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        _queue = queue ?? throw new ArgumentNullException(nameof(queue));
+        _readingContext = readingContext ?? throw new ArgumentNullException(nameof(readingContext));
+        _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _agentFactory = agentFactory ?? throw new ArgumentNullException(nameof(agentFactory));
 
-        // WPF marshals property change notifications of simple bindings to the UI thread itself,
-        // so lines added from background threads still refresh the window.
-        _log.Changed += () => OnPropertyChanged(nameof(ConversationText));
+        // WPF marshals simple PropertyChanged notifications to the UI thread, so updating
+        // immutable snapshots from background threads stays safe.
+        _log.Changed += () => OnPropertyChanged(nameof(LogsText));
+        _queue.Changed += () =>
+        {
+            OnPropertyChanged(nameof(QueueItems));
+            OnPropertyChanged(nameof(HasQueueItems));
+        };
+        _readingContext.WindowSizeChanged += () => OnPropertyChanged(nameof(PageWindowSize));
+        _coordinator.AutoSyncChanged += () => OnPropertyChanged(nameof(IsAutoSyncEnabled));
+
+        _coordinator.AttachCallbacks(
+            RunAutoPromptAsync,
+            line => _log.AppendLine(line),
+            notice => AppendChatMessage(ChatMessageRole.System, notice));
 
         SendPromptCommand = new AsyncRelayCommand(SendTypedPromptAsync, () => IsReady);
-        SendPresetPromptCommand = new AsyncRelayCommand(() => SendPromptAsync(PresetPrompt), () => IsReady);
+        ScoreCurrentWindowCommand = new AsyncRelayCommand(
+            () =>
+            {
+                _coordinator.TriggerManualScoreCurrentWindow();
+                return Task.CompletedTask;
+            },
+            () => IsReady);
     }
+
+    public event Action? ChatMessageAdded;
 
     public AsyncRelayCommand SendPromptCommand { get; }
 
-    public AsyncRelayCommand SendPresetPromptCommand { get; }
+    public AsyncRelayCommand ScoreCurrentWindowCommand { get; }
 
-    /// <summary>Whole conversation as displayed in the window.</summary>
-    public string ConversationText => _log.Text;
+    public IReadOnlyList<int> AvailableWindowSizes { get; } = [1, 2, 3, 4, 5, 6, 8, 10];
+
+    public string LogsText => _log.Text;
+
+    public IReadOnlyList<ChatMessage> ChatMessages
+    {
+        get
+        {
+            lock (_chatLock)
+            {
+                return [.. _chatMessages];
+            }
+        }
+    }
+
+    public bool HasChatMessages
+    {
+        get
+        {
+            lock (_chatLock)
+            {
+                return _chatMessages.Count > 0;
+            }
+        }
+    }
+
+    public IReadOnlyList<QueuedTrackItem> QueueItems => _queue.GetItems();
+
+    public bool HasQueueItems => QueueItems.Count > 0;
 
     public string PromptText
     {
@@ -50,22 +106,45 @@ public sealed class MainViewModel : ObservableObject
         set => SetProperty(ref _promptText, value);
     }
 
-    public bool ShowConversation
+    public string StatusText
     {
-        get => _showConversation;
-        set => SetProperty(ref _showConversation, value);
+        get => _statusText;
+        private set => SetProperty(ref _statusText, value);
     }
 
-    /// <summary>True once the agent has been created; the inputs are disabled until then.</summary>
     public bool IsReady => _agent is not null;
 
-    /// <summary>
-    /// Creates the agent. Called once by the view after it is shown.
-    /// </summary>
+    public bool IsAutoSyncEnabled
+    {
+        get => _coordinator.IsAutoSyncEnabled;
+        set
+        {
+            if (_coordinator.IsAutoSyncEnabled != value)
+            {
+                _coordinator.IsAutoSyncEnabled = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public int PageWindowSize
+    {
+        get => _readingContext.PageWindowSize;
+        set
+        {
+            if (_readingContext.PageWindowSize != value)
+            {
+                _readingContext.PageWindowSize = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         try
         {
+            StatusText = "Starting agent...";
             _log.AppendLine("System: Starting the agent.");
             var agent = await _agentFactory(cancellationToken);
             agent.ToolCalled += toolName => _log.AppendLine($"Tool used: {toolName}");
@@ -73,33 +152,53 @@ public sealed class MainViewModel : ObservableObject
             _agent = agent;
             OnPropertyChanged(nameof(IsReady));
             AsyncRelayCommand.RaiseCanExecuteChanged();
+            StatusText = "Ready";
 
-            _log.AppendLine($"System: Ready, using {agent.Description}. Ask me to search for a song!");
+            _log.AppendLine($"System: Ready, using {agent.Description}.");
             _log.AppendLine();
+            AppendChatMessage(ChatMessageRole.System, "Ready — open a PDF to score your reading, or ask me anything.");
+
+            _coordinator.OnAgentReady();
         }
         catch (Exception ex)
         {
+            StatusText = "Init failed";
             ShowSystemError($"Could not initialize the agent. {ex.Message}");
         }
     }
 
-    /// <summary>Shows an error that is not caused by a prompt, such as a failed startup step.</summary>
     public void ShowSystemError(string message)
     {
         _log.AppendLine($"System Error: {message}");
         _log.AppendLine();
+        AppendChatMessage(ChatMessageRole.Error, message);
+    }
+
+    public void Shutdown()
+    {
+        _coordinator.Shutdown();
+    }
+
+    private void AppendChatMessage(ChatMessageRole role, string content, string? subtitle = null)
+    {
+        lock (_chatLock)
+        {
+            _chatMessages.Add(new ChatMessage(role, content, DateTime.Now, subtitle));
+        }
+
+        OnPropertyChanged(nameof(ChatMessages));
+        OnPropertyChanged(nameof(HasChatMessages));
+        ChatMessageAdded?.Invoke();
     }
 
     private Task SendTypedPromptAsync()
     {
         var prompt = PromptText;
-
-        // The box is cleared only for typed prompts, so the preset never wipes a draft.
         PromptText = string.Empty;
-        return SendPromptAsync(prompt);
+        return SendManualPromptAsync(prompt);
     }
 
-    private async Task SendPromptAsync(string prompt)
+    private async Task SendManualPromptAsync(string prompt)
     {
         prompt = prompt.Trim();
         if (prompt.Length == 0 || _agent is null)
@@ -107,17 +206,67 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        _log.AppendLine($"You: {prompt}");
+        await _agentGate.WaitAsync();
         try
         {
+            StatusText = "Thinking...";
+            _log.AppendLine($"You: {prompt}");
+            AppendChatMessage(ChatMessageRole.User, prompt);
+
             var answer = await _agent.SendAsync(prompt);
-            _log.AppendLine($"Assistant: {answer}");
+            _log.AppendLine($"Curator: {answer}");
+            AppendChatMessage(ChatMessageRole.Assistant, answer, subtitle: "Curator");
         }
         catch (Exception ex)
         {
             _log.AppendLine($"Error: {ex.Message}");
+            AppendChatMessage(ChatMessageRole.Error, ex.Message);
+        }
+        finally
+        {
+            _log.AppendLine();
+            StatusText = "Ready";
+            _agentGate.Release();
+        }
+    }
+
+    private async Task RunAutoPromptAsync(
+        string statusLabel,
+        string bubbleSubtitle,
+        string prompt,
+        CancellationToken cancellationToken)
+    {
+        if (_agent is null)
+        {
+            return;
         }
 
-        _log.AppendLine();
+        await _agentGate.WaitAsync(cancellationToken);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            StatusText = statusLabel;
+            _log.AppendLine($"Auto: {statusLabel}");
+
+            var answer = await _agent.SendAsync(prompt, cancellationToken);
+            _log.AppendLine($"Curator ({bubbleSubtitle}): {answer}");
+            _log.AppendLine();
+            AppendChatMessage(ChatMessageRole.Assistant, answer, subtitle: bubbleSubtitle);
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer navigation, PDF switch, or shutdown.
+        }
+        catch (Exception ex)
+        {
+            _log.AppendLine($"Auto-sync Error: {ex.Message}");
+            _log.AppendLine();
+            AppendChatMessage(ChatMessageRole.Error, ex.Message, subtitle: "Auto-sync error");
+        }
+        finally
+        {
+            StatusText = "Ready";
+            _agentGate.Release();
+        }
     }
 }

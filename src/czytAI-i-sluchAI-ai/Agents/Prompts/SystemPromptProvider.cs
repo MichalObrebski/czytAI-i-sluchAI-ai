@@ -1,12 +1,13 @@
 using System.IO;
 using System.Reflection;
+using System.Text;
 using czytAI_i_sluchAI_ai.Services.Spotify;
 
 namespace czytAI_i_sluchAI_ai.Agents.Prompts;
 
 /// <summary>
-/// System prompt from SystemPrompt.md, followed by the list of recently played tracks so the
-/// model does not repeat them.
+/// System prompt from SystemPrompt.md, followed by the current session queue and recently
+/// played tracks so the model maintains soundtrack continuity without repeating songs.
 /// </summary>
 /// <remarks>
 /// SystemPrompt.md is embedded in the executable (see the .csproj), so it always ships with
@@ -19,10 +20,12 @@ public sealed class SystemPromptProvider : ISystemPromptProvider
 
     private readonly string _basePrompt;
     private readonly RecentTrackHistory _history;
+    private readonly SoundtrackQueue _queue;
 
-    public SystemPromptProvider(RecentTrackHistory history)
+    public SystemPromptProvider(RecentTrackHistory history, SoundtrackQueue queue)
     {
         _history = history ?? throw new ArgumentNullException(nameof(history));
+        _queue = queue ?? throw new ArgumentNullException(nameof(queue));
 
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName)
             ?? throw new InvalidOperationException($"Embedded prompt '{ResourceName}' was not found.");
@@ -30,8 +33,20 @@ public sealed class SystemPromptProvider : ISystemPromptProvider
         _basePrompt = reader.ReadToEnd();
     }
 
-    public string GetSystemPrompt() =>
-        _history.FormatPromptContext() is { } recentTracks
-            ? $"{_basePrompt}\n\n{recentTracks}"
-            : _basePrompt;
+    public string GetSystemPrompt()
+    {
+        var sb = new StringBuilder(_basePrompt);
+
+        if (_queue.FormatPromptContext() is { } queueContext)
+        {
+            sb.AppendLine().AppendLine().Append(queueContext);
+        }
+
+        if (_history.FormatPromptContext() is { } recentTracks)
+        {
+            sb.AppendLine().AppendLine().Append(recentTracks);
+        }
+
+        return sb.ToString();
+    }
 }
