@@ -129,6 +129,22 @@ public partial class App : Application
         services.AddSingleton<SpotifyWebApiClient>();
         services.AddSingleton<RecentTrackHistory>(sp => new RecentTrackHistory(logger: sp.GetRequiredService<ILogger<RecentTrackHistory>>()));
         services.AddSingleton<SoundtrackQueue>();
+        var configuredTasteStrength = UserTasteProfileService.ParseStrength(
+            Environment.GetEnvironmentVariable("PERSONALIZATION_STRENGTH"),
+            PersonalizationStrength.Balanced);
+        string? rawInstrumentalOnly = Environment.GetEnvironmentVariable("INSTRUMENTAL_ONLY");
+        bool configuredInstrumentalOnly = rawInstrumentalOnly is not null
+            && (rawInstrumentalOnly.Equals("true", StringComparison.OrdinalIgnoreCase)
+                || rawInstrumentalOnly == "1"
+                || rawInstrumentalOnly.Equals("yes", StringComparison.OrdinalIgnoreCase));
+        services.AddSingleton(sp => new UserTasteProfileService(
+            sp.GetRequiredService<SpotifyWebApiClient>(),
+            sp.GetService<LocalTrackCatalog>(),
+            sp.GetService<IChatModelClient>(),
+            logger: sp.GetRequiredService<ILogger<UserTasteProfileService>>(),
+            initialStrength: configuredTasteStrength,
+            initialInstrumentalOnly: configuredInstrumentalOnly));
+        services.AddSingleton<PlaybackFeedbackMonitor>();
         services.AddSingleton<ISystemPromptProvider, SystemPromptProvider>();
 
         // Built-in PDF reader services & lookahead reading coordinator.
@@ -171,7 +187,9 @@ public partial class App : Application
             sp.GetRequiredService<SoundtrackQueue>(),
             sp.GetRequiredService<PdfReadingContext>(),
             sp.GetRequiredService<ReadingSoundtrackCoordinator>(),
-            cancellationToken => CreateAgentAsync(sp, cancellationToken)));
+            sp.GetRequiredService<UserTasteProfileService>(),
+            cancellationToken => CreateAgentAsync(sp, cancellationToken),
+            sp.GetRequiredService<PlaybackFeedbackMonitor>()));
         services.AddSingleton<MainWindow>();
 
         return services;
@@ -195,6 +213,10 @@ public partial class App : Application
                 "Local catalog not found at {Path}; the search_local_catalog tool is disabled.",
                 LocalTrackCatalog.DefaultDatabasePath);
         }
+
+        // Sync Spotify taste profile in the background (non-blocking) and start implicit feedback monitoring.
+        _ = services.GetRequiredService<UserTasteProfileService>().RefreshIfStaleAsync(CancellationToken.None);
+        services.GetRequiredService<PlaybackFeedbackMonitor>().Start();
 
         return services.GetRequiredService<Agent>();
     }

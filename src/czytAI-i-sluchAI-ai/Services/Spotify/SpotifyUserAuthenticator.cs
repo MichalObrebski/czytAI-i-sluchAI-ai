@@ -30,7 +30,8 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
     // Controlling playback and the queue, and reading the player state, the queue and the
     // devices (SpotifyConnectPlayer picks a device when none is active).
     // A cached token with other scopes is not reused, so changing this asks the user once more.
-    private const string RequiredScopes = "user-modify-playback-state user-read-playback-state user-read-currently-playing";
+    private const string RequiredScopes =
+        "user-modify-playback-state user-read-playback-state user-read-currently-playing user-top-read user-read-recently-played user-library-read";
     private static readonly TimeSpan ExpirySafetyMargin = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan InteractiveAuthTimeout = TimeSpan.FromMinutes(3);
 

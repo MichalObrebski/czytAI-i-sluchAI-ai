@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -27,6 +28,10 @@
     <None Include="Data\spotify_catalog.db" Condition="Exists('Data\spotify_catalog.db')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- App branding logo & window/exe icons -->
+    <Resource Include="Assets\logo.jpeg" />
+    <Resource Include="Assets\logo_mark.png" />
+    <Resource Include="Assets\app.ico" />
   </ItemGroup>
 
 </Project>

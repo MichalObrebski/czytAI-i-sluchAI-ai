@@ -21,11 +21,16 @@ public sealed class SystemPromptProvider : ISystemPromptProvider
     private readonly string _basePrompt;
     private readonly RecentTrackHistory _history;
     private readonly SoundtrackQueue _queue;
+    private readonly UserTasteProfileService _tasteProfile;
 
-    public SystemPromptProvider(RecentTrackHistory history, SoundtrackQueue queue)
+    public SystemPromptProvider(
+        RecentTrackHistory history,
+        SoundtrackQueue queue,
+        UserTasteProfileService tasteProfile)
     {
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
+        _tasteProfile = tasteProfile ?? throw new ArgumentNullException(nameof(tasteProfile));
 
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName)
             ?? throw new InvalidOperationException($"Embedded prompt '{ResourceName}' was not found.");
@@ -36,6 +41,16 @@ public sealed class SystemPromptProvider : ISystemPromptProvider
     public string GetSystemPrompt()
     {
         var sb = new StringBuilder(_basePrompt);
+
+        if (_tasteProfile.FormatInstrumentalConstraint() is { } instrumentalConstraint)
+        {
+            sb.AppendLine().AppendLine().Append(instrumentalConstraint);
+        }
+
+        if (_tasteProfile.FormatPromptContext() is { } tasteContext)
+        {
+            sb.AppendLine().AppendLine().Append(tasteContext);
+        }
 
         if (_queue.FormatPromptContext() is { } queueContext)
         {

@@ -17,6 +17,7 @@ using czytAI_i_sluchAI_ai.PdfReader.Models;
 using czytAI_i_sluchAI_ai.PdfReader.Native;
 using czytAI_i_sluchAI_ai.PdfReader.Services;
 using czytAI_i_sluchAI_ai.PdfReader.Views;
+using czytAI_i_sluchAI_ai.Services.Spotify;
 
 namespace czytAI_i_sluchAI_ai.MVVM.Views;
 
@@ -204,6 +205,19 @@ public partial class MainWindow : Window
         _isAgentPanelOpen = _appState.IsAgentPanelOpen;
         _isSinglePageMode = _appState.IsSinglePageMode;
         _viewModel.IsAutoSyncEnabled = _appState.IsAutoSyncEnabled;
+        if (!string.IsNullOrWhiteSpace(_appState.PersonalizationStrength))
+        {
+            _viewModel.PersonalizationStrength = UserTasteProfileService.ParseStrength(
+                _appState.PersonalizationStrength,
+                _viewModel.PersonalizationStrength);
+        }
+
+        if (_appState.IsInstrumentalOnly.HasValue)
+        {
+            _viewModel.IsInstrumentalOnly = _appState.IsInstrumentalOnly.Value;
+        }
+
+        _viewModel.IsQueueExpanded = _appState.IsQueueExpanded;
 
         if (_appState.WindowWidth >= MinWidth && _appState.WindowHeight >= MinHeight)
         {
@@ -239,6 +253,9 @@ public partial class MainWindow : Window
         _appState.IsSidebarOpen = _isSidebarOpen;
         _appState.IsAgentPanelOpen = _isAgentPanelOpen;
         _appState.IsAutoSyncEnabled = _viewModel.IsAutoSyncEnabled;
+        _appState.PersonalizationStrength = _viewModel.PersonalizationStrength.ToString();
+        _appState.IsInstrumentalOnly = _viewModel.IsInstrumentalOnly;
+        _appState.IsQueueExpanded = _viewModel.IsQueueExpanded;
         _appState.IsSinglePageMode = _isSinglePageMode;
         _appState.IsMaximized = WindowState == WindowState.Maximized;
 

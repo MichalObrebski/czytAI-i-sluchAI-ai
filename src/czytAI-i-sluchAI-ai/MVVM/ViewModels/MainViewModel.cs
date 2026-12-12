@@ -16,7 +16,9 @@ public sealed class MainViewModel : ObservableObject
     private readonly SoundtrackQueue _queue;
     private readonly PdfReadingContext _readingContext;
     private readonly ReadingSoundtrackCoordinator _coordinator;
+    private readonly UserTasteProfileService _tasteProfile;
     private readonly Func<CancellationToken, Task<Agent>> _agentFactory;
+    private readonly PlaybackFeedbackMonitor? _feedbackMonitor;
     private readonly SemaphoreSlim _agentGate = new(1, 1);
     private readonly object _chatLock = new();
     private readonly List<ChatMessage> _chatMessages = [];
@@ -24,19 +26,27 @@ public sealed class MainViewModel : ObservableObject
     private Agent? _agent;
     private string _promptText = string.Empty;
     private string _statusText = "Starting...";
+    private bool _isSettingsOpen;
+    private bool _isQueueExpanded = true;
+    private bool _isBusy;
+    private bool _isResyncingTaste;
 
     public MainViewModel(
         ConversationLog log,
         SoundtrackQueue queue,
         PdfReadingContext readingContext,
         ReadingSoundtrackCoordinator coordinator,
-        Func<CancellationToken, Task<Agent>> agentFactory)
+        UserTasteProfileService tasteProfile,
+        Func<CancellationToken, Task<Agent>> agentFactory,
+        PlaybackFeedbackMonitor? feedbackMonitor = null)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _readingContext = readingContext ?? throw new ArgumentNullException(nameof(readingContext));
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
+        _tasteProfile = tasteProfile ?? throw new ArgumentNullException(nameof(tasteProfile));
         _agentFactory = agentFactory ?? throw new ArgumentNullException(nameof(agentFactory));
+        _feedbackMonitor = feedbackMonitor;
 
         // WPF marshals simple PropertyChanged notifications to the UI thread, so updating
         // immutable snapshots from background threads stays safe.
@@ -45,9 +55,22 @@ public sealed class MainViewModel : ObservableObject
         {
             OnPropertyChanged(nameof(QueueItems));
             OnPropertyChanged(nameof(HasQueueItems));
+            OnPropertyChanged(nameof(QueueCount));
         };
-        _readingContext.WindowSizeChanged += () => OnPropertyChanged(nameof(PageWindowSize));
+        _readingContext.WindowSizeChanged += () =>
+        {
+            OnPropertyChanged(nameof(PageWindowSize));
+            OnPropertyChanged(nameof(WindowChipText));
+        };
         _coordinator.AutoSyncChanged += () => OnPropertyChanged(nameof(IsAutoSyncEnabled));
+        _tasteProfile.StrengthChanged += () =>
+        {
+            OnPropertyChanged(nameof(PersonalizationStrength));
+            OnPropertyChanged(nameof(TasteChipText));
+            OnPropertyChanged(nameof(IsTasteActive));
+        };
+        _tasteProfile.InstrumentalOnlyChanged += () => OnPropertyChanged(nameof(IsInstrumentalOnly));
+        _tasteProfile.ProfileUpdated += () => OnPropertyChanged(nameof(TasteSyncStatus));
 
         _coordinator.AttachCallbacks(
             RunAutoPromptAsync,
@@ -62,6 +85,8 @@ public sealed class MainViewModel : ObservableObject
                 return Task.CompletedTask;
             },
             () => IsReady);
+        ClearTasteFeedbackCommand = new AsyncRelayCommand(ClearTasteFeedbackAsync);
+        ResyncSpotifyTasteCommand = new AsyncRelayCommand(ResyncSpotifyTasteAsync, () => IsReady && !IsResyncingTaste);
     }
 
     public event Action? ChatMessageAdded;
@@ -70,7 +95,19 @@ public sealed class MainViewModel : ObservableObject
 
     public AsyncRelayCommand ScoreCurrentWindowCommand { get; }
 
+    public AsyncRelayCommand ClearTasteFeedbackCommand { get; }
+
+    public AsyncRelayCommand ResyncSpotifyTasteCommand { get; }
+
     public IReadOnlyList<int> AvailableWindowSizes { get; } = [1, 2, 3, 4, 5, 6, 8, 10];
+
+    public IReadOnlyList<PersonalizationStrength> AvailablePersonalizationStrengths { get; } =
+    [
+        PersonalizationStrength.Off,
+        PersonalizationStrength.Subtle,
+        PersonalizationStrength.Balanced,
+        PersonalizationStrength.Strong
+    ];
 
     public string LogsText => _log.Text;
 
@@ -99,6 +136,38 @@ public sealed class MainViewModel : ObservableObject
     public IReadOnlyList<QueuedTrackItem> QueueItems => _queue.GetItems();
 
     public bool HasQueueItems => QueueItems.Count > 0;
+
+    public int QueueCount => QueueItems.Count;
+
+    public bool IsSettingsOpen
+    {
+        get => _isSettingsOpen;
+        set => SetProperty(ref _isSettingsOpen, value);
+    }
+
+    public bool IsQueueExpanded
+    {
+        get => _isQueueExpanded;
+        set => SetProperty(ref _isQueueExpanded, value);
+    }
+
+    public bool IsBusy
+    {
+        get => _isBusy;
+        private set => SetProperty(ref _isBusy, value);
+    }
+
+    public bool IsResyncingTaste
+    {
+        get => _isResyncingTaste;
+        private set
+        {
+            if (SetProperty(ref _isResyncingTaste, value))
+            {
+                AsyncRelayCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
 
     public string PromptText
     {
@@ -136,9 +205,48 @@ public sealed class MainViewModel : ObservableObject
             {
                 _readingContext.PageWindowSize = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(WindowChipText));
             }
         }
     }
+
+    public PersonalizationStrength PersonalizationStrength
+    {
+        get => _tasteProfile.Strength;
+        set
+        {
+            if (_tasteProfile.Strength != value)
+            {
+                _tasteProfile.Strength = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(TasteChipText));
+                OnPropertyChanged(nameof(IsTasteActive));
+                _log.AppendLine($"System: Personalization strength set to {value}.");
+            }
+        }
+    }
+
+    public bool IsInstrumentalOnly
+    {
+        get => _tasteProfile.InstrumentalOnly;
+        set
+        {
+            if (_tasteProfile.InstrumentalOnly != value)
+            {
+                _tasteProfile.InstrumentalOnly = value;
+                OnPropertyChanged();
+                _log.AppendLine($"System: Instrumental-only mode {(value ? "enabled" : "disabled")}.");
+            }
+        }
+    }
+
+    public string WindowChipText => $"{PageWindowSize}p";
+
+    public string TasteChipText => $"Taste: {PersonalizationStrength}";
+
+    public bool IsTasteActive => PersonalizationStrength != PersonalizationStrength.Off;
+
+    public string TasteSyncStatus => _tasteProfile.GetSyncStatusSummary();
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -176,6 +284,7 @@ public sealed class MainViewModel : ObservableObject
 
     public void Shutdown()
     {
+        _feedbackMonitor?.Stop();
         _coordinator.Shutdown();
     }
 
@@ -209,6 +318,7 @@ public sealed class MainViewModel : ObservableObject
         await _agentGate.WaitAsync();
         try
         {
+            IsBusy = true;
             StatusText = "Thinking...";
             _log.AppendLine($"You: {prompt}");
             AppendChatMessage(ChatMessageRole.User, prompt);
@@ -225,8 +335,59 @@ public sealed class MainViewModel : ObservableObject
         finally
         {
             _log.AppendLine();
+            IsBusy = false;
             StatusText = "Ready";
             _agentGate.Release();
+        }
+    }
+
+    private Task ClearTasteFeedbackAsync()
+    {
+        _feedbackMonitor?.ResetTracking();
+        var (skipped, artists) = _tasteProfile.ClearSessionFeedback();
+
+        string notice = skipped == 0 && artists == 0
+            ? "No saved skips or feedback to clear."
+            : $"Cleared {skipped} skipped track(s) and {artists} artist score(s).";
+
+        _log.AppendLine($"System: {notice}");
+        AppendChatMessage(ChatMessageRole.System, notice);
+        return Task.CompletedTask;
+    }
+
+    private async Task ResyncSpotifyTasteAsync()
+    {
+        if (IsResyncingTaste)
+        {
+            return;
+        }
+
+        try
+        {
+            IsResyncingTaste = true;
+            IsBusy = true;
+            StatusText = "Syncing Spotify taste...";
+            _log.AppendLine("System: Re-syncing Spotify taste profile...");
+
+            bool refreshed = await _tasteProfile.RefreshIfStaleAsync(CancellationToken.None, force: true);
+            string notice = refreshed
+                ? "Spotify taste profile refreshed."
+                : "Could not refresh Spotify taste profile — see Logs.";
+
+            _log.AppendLine($"System: {notice}");
+            AppendChatMessage(ChatMessageRole.System, notice);
+        }
+        catch (Exception ex)
+        {
+            _log.AppendLine($"System Error: Spotify taste re-sync failed. {ex.Message}");
+            AppendChatMessage(ChatMessageRole.Error, $"Spotify taste re-sync failed. {ex.Message}");
+        }
+        finally
+        {
+            IsResyncingTaste = false;
+            IsBusy = false;
+            StatusText = IsReady ? "Ready" : StatusText;
+            OnPropertyChanged(nameof(TasteSyncStatus));
         }
     }
 
@@ -245,6 +406,7 @@ public sealed class MainViewModel : ObservableObject
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            IsBusy = true;
             StatusText = statusLabel;
             _log.AppendLine($"Auto: {statusLabel}");
 
@@ -265,6 +427,7 @@ public sealed class MainViewModel : ObservableObject
         }
         finally
         {
+            IsBusy = false;
             StatusText = "Ready";
             _agentGate.Release();
         }

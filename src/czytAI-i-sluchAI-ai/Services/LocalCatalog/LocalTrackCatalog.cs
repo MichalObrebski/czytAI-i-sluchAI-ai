@@ -35,6 +35,13 @@ public sealed record LocalTrack(
     int TimeSignature,
     HashSet<string> Genres);
 
+/// <summary>Summary of user Spotify tracks/artists matched against the local audio-feature catalog.</summary>
+public sealed record CatalogTasteMatch(
+    IReadOnlyList<string> TopGenres,
+    IReadOnlyList<string> MatchedArtists,
+    float? PreferredAcousticness,
+    int MatchedTrackCount);
+
 /// <summary>What to look for in the local catalog; every criterion is optional.</summary>
 public sealed record LocalCatalogQuery(
     IReadOnlyList<string>? Genres = null,
@@ -49,7 +56,13 @@ public sealed record LocalCatalogQuery(
     bool ExcludeExplicit = false,
     int Limit = 8,
     IReadOnlySet<string>? ExcludedTrackIds = null,
-    IReadOnlySet<string>? ExcludedArtists = null);
+    IReadOnlySet<string>? ExcludedArtists = null,
+    IReadOnlySet<string>? PreferredGenres = null,
+    IReadOnlySet<string>? PreferredArtists = null,
+    IReadOnlySet<string>? DislikedArtists = null,
+    float? PreferredAcousticness = null,
+    double PersonalizationWeight = 0.0,
+    bool InstrumentalOnly = false);
 
 /// <summary>
 /// Catalog of tracks with audio features, stored in the read-only SQLite database
@@ -201,6 +214,108 @@ public sealed class LocalTrackCatalog
     }
 
     /// <summary>
+    /// Cross-matches user Spotify track IDs and artist names against the local catalog to infer
+    /// catalog genres and acousticness preferences without calling Spotify's deprecated audio-features API.
+    /// </summary>
+    public CatalogTasteMatch AnalyzeUserTracks(
+        IReadOnlyCollection<string> trackIds,
+        IReadOnlyCollection<string> artistNames)
+    {
+        var normalizedTrackIds = trackIds
+            .Select(SpotifyTrack.NormalizeId)
+            .Where(id => id.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .Take(80)
+            .ToList();
+
+        var lowerArtists = artistNames
+            .Select(a => a.Trim().ToLowerInvariant())
+            .Where(a => a.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .Take(40)
+            .ToList();
+
+        if (normalizedTrackIds.Count == 0 && lowerArtists.Count == 0)
+        {
+            return new CatalogTasteMatch([], [], null, 0);
+        }
+
+        using var connection = OpenConnection(_connectionString);
+        var filter = new TrackFilter();
+        var orConditions = new List<string>();
+
+        if (normalizedTrackIds.Count > 0)
+        {
+            orConditions.Add($"t.track_id IN ({filter.BindAll(normalizedTrackIds)})");
+        }
+
+        if (lowerArtists.Count > 0)
+        {
+            orConditions.Add($"""
+                t.id IN (SELECT ta.track_id
+                           FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
+                          WHERE lower(a.name) IN ({filter.BindAll(lowerArtists)}))
+                """);
+        }
+
+        string sql = $"""
+            SELECT {TrackColumnsSql}
+              FROM tracks t
+             WHERE ({string.Join(" OR ", orConditions)})
+             ORDER BY t.popularity DESC
+             LIMIT 400
+            """;
+
+        using var command = filter.CreateCommand(connection, sql);
+        using var reader = command.ExecuteReader();
+
+        var genreCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var matchedArtists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var calmAcousticness = new List<float>();
+        var allAcousticness = new List<float>();
+        int matchedCount = 0;
+
+        while (reader.Read())
+        {
+            LocalTrack track = ReadTrack(reader);
+            matchedCount++;
+
+            string primaryArtist = SpotifyTrack.PrimaryArtistOf(track.Artists);
+            if (primaryArtist.Length > 0 && matchedArtists.Count < 30)
+            {
+                matchedArtists.Add(primaryArtist);
+            }
+
+            foreach (string genre in track.Genres)
+            {
+                if (_availableGenres.Contains(genre))
+                {
+                    genreCounts[genre] = genreCounts.GetValueOrDefault(genre) + 1;
+                }
+            }
+
+            allAcousticness.Add(track.Acousticness);
+            if (track.Instrumentalness >= 0.4f)
+            {
+                calmAcousticness.Add(track.Acousticness);
+            }
+        }
+
+        var topGenres = genreCounts
+            .OrderByDescending(kv => kv.Value)
+            .ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+            .Take(12)
+            .Select(kv => kv.Key)
+            .ToList();
+
+        float? preferredAcousticness = calmAcousticness.Count >= 5
+            ? calmAcousticness.Average()
+            : (allAcousticness.Count > 0 ? allAcousticness.Average() : null);
+
+        return new CatalogTasteMatch(topGenres, [.. matchedArtists], preferredAcousticness, matchedCount);
+    }
+
+    /// <summary>
     /// Ranks tracks by how close their audio features are to the query and returns a varied
     /// shortlist (at most one track per artist, sampled so repeated queries differ).
     /// </summary>
@@ -222,7 +337,13 @@ public sealed class LocalTrackCatalog
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
+        if (query.InstrumentalOnly)
+        {
+            query = query with { Instrumentalness = Math.Max(query.Instrumentalness ?? 0.90f, 0.88f) };
+        }
+
         bool hasAudioTargets = AudioFeatures.Any(f => f.Target(query).HasValue);
+        double tasteWeight = Math.Clamp(query.PersonalizationWeight, 0.0, 2.5);
 
         using var connection = OpenConnection(_connectionString);
         var filter = new TrackFilter();
@@ -238,6 +359,45 @@ public sealed class LocalTrackCatalog
                 """;
         var keywordMatches = keywordTokens.Select(token => KeywordMatch(filter.Bind(token.ToLowerInvariant()))).ToList();
 
+        string? preferredArtistMatch = null;
+        string? preferredGenreMatch = null;
+        if (tasteWeight > 0)
+        {
+            if (query.PreferredArtists is { Count: > 0 })
+            {
+                var lowerPreferredArtists = query.PreferredArtists
+                    .Select(a => a.Trim().ToLowerInvariant())
+                    .Where(a => a.Length > 0)
+                    .Distinct(StringComparer.Ordinal)
+                    .Take(60)
+                    .ToList();
+                if (lowerPreferredArtists.Count > 0)
+                {
+                    preferredArtistMatch = $"""
+                        t.id IN (SELECT ta.track_id
+                                   FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
+                                  WHERE lower(a.name) IN ({filter.BindAll(lowerPreferredArtists)}))
+                        """;
+                }
+            }
+
+            if (query.PreferredGenres is { Count: > 0 })
+            {
+                var validPreferredGenres = query.PreferredGenres
+                    .Where(g => _availableGenres.Contains(g))
+                    .Take(20)
+                    .ToList();
+                if (validPreferredGenres.Count > 0)
+                {
+                    preferredGenreMatch = $"""
+                        t.id IN (SELECT tg.track_id
+                                   FROM track_genres tg JOIN genres g ON g.id = tg.genre_id
+                                  WHERE g.name IN ({filter.BindAll(validPreferredGenres)}))
+                        """;
+                }
+            }
+        }
+
         if (query.ExcludeExplicit)
         {
             filter.Add("t.explicit = 0");
@@ -248,10 +408,28 @@ public sealed class LocalTrackCatalog
             filter.Add($"t.track_id NOT IN ({filter.BindAll(query.ExcludedTrackIds)})");
         }
 
-        // First narrow by requested genres if enough matching tracks exist.
+        if (query.InstrumentalOnly
+            && !filter.AddIfAtLeast(connection, "t.instrumentalness >= 0.72 AND t.speechiness <= 0.15", limit))
+        {
+            filter.AddIfAtLeast(connection, "t.instrumentalness >= 0.50", 1);
+        }
+
+        // Narrow by requested genres (and at higher personalization strengths also admit tracks
+        // from the listener's favorite artists/genres) if enough matching tracks exist.
         if (genreMatch is not null)
         {
-            filter.AddIfAtLeast(connection, genreMatch, limit);
+            var filterBranches = new List<string> { $"({genreMatch})" };
+            if (tasteWeight >= 0.8 && preferredArtistMatch is not null)
+            {
+                filterBranches.Add($"({preferredArtistMatch})");
+            }
+
+            if (tasteWeight >= 1.5 && preferredGenreMatch is not null)
+            {
+                filterBranches.Add($"({preferredGenreMatch})");
+            }
+
+            filter.AddIfAtLeast(connection, string.Join(" OR ", filterBranches), limit);
         }
 
         // Narrow by keywords if no audio targets were provided and keyword matches exist.
@@ -266,7 +444,12 @@ public sealed class LocalTrackCatalog
             filter.AddIfAtLeast(connection, $"{PopularityColumn(connection, minPopularity)} >= {filter.Bind(minPopularity)}", limit);
         }
 
-        var ranked = ReadBestScored(connection, filter, ScoreExpression(query, filter, genreMatch, keywordMatches));
+        var ranked = ReadBestScored(
+            connection,
+            filter,
+            ScoreExpression(query, filter, genreMatch, keywordMatches, tasteWeight, preferredArtistMatch, preferredGenreMatch));
+
+        ranked = ApplyTasteReRanking(ranked, query);
 
         // Soft-exclude very recent artists when enough alternative tracks exist.
         if (query.ExcludedArtists is { Count: > 0 })
@@ -282,7 +465,7 @@ public sealed class LocalTrackCatalog
 
         // Build a diverse top-K pool (max 1 track per primary artist) and sample from it
         // so consecutive pages of the same book get fresh, equally fitting shortlists.
-        int poolSize = Math.Max(limit * 6, 48);
+        int poolSize = tasteWeight >= 1.5 ? Math.Max(limit * 2, 16) : Math.Max(limit * 6, 48);
         var diversePool = new List<(LocalTrack Track, double Score)>(poolSize);
         var seenArtists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -306,19 +489,23 @@ public sealed class LocalTrackCatalog
             return diversePool.Select(x => x.Track).ToList();
         }
 
-        return WeightedSampleWithoutReplacement(diversePool, limit);
+        double? decayOverride = tasteWeight >= 1.5 ? Math.Max(limit * 0.5, 2.5) : null;
+        return WeightedSampleWithoutReplacement(diversePool, limit, decayOverride);
     }
 
     /// <summary>
     /// SQL score of a track, lower is better: the weighted RMS distance between its audio
     /// features and the requested ones, minus bonuses for a requested genre, each keyword
-    /// hit and popularity.
+    /// hit, popularity, and user taste alignment.
     /// </summary>
     private static string ScoreExpression(
         LocalCatalogQuery query,
         TrackFilter filter,
         string? genreMatch,
-        IReadOnlyList<string> keywordMatches)
+        IReadOnlyList<string> keywordMatches,
+        double tasteWeight,
+        string? preferredArtistMatch,
+        string? preferredGenreMatch)
     {
         var distanceTerms = new List<string>();
         double weightTotal = 0;
@@ -352,6 +539,19 @@ public sealed class LocalTrackCatalog
         if (keywordMatches.Count > 0)
         {
             parts.Add($"- {Sql(KeywordBonus)} * ({string.Join(" + ", keywordMatches.Select(m => $"({m})"))})");
+        }
+
+        if (tasteWeight > 0)
+        {
+            if (preferredArtistMatch is not null)
+            {
+                parts.Add($"- {Sql(0.22 * tasteWeight)} * ({preferredArtistMatch})");
+            }
+
+            if (preferredGenreMatch is not null)
+            {
+                parts.Add($"- {Sql(0.09 * tasteWeight)} * ({preferredGenreMatch})");
+            }
         }
 
         parts.Add($"- {Sql(PopularityBonus)} * t.popularity / 100.0");
@@ -453,10 +653,11 @@ public sealed class LocalTrackCatalog
 
     private static List<LocalTrack> WeightedSampleWithoutReplacement(
         List<(LocalTrack Track, double Score)> pool,
-        int count)
+        int count,
+        double? decayOverride = null)
     {
         var remaining = new List<(LocalTrack Track, double Score, double Weight)>(pool.Count);
-        double decay = Math.Max(count, 4);
+        double decay = decayOverride ?? Math.Max(count, 4);
         for (int i = 0; i < pool.Count; i++)
         {
             double weight = Math.Exp(-i / decay);
@@ -493,6 +694,70 @@ public sealed class LocalTrackCatalog
         return picked
             .OrderBy(x => x.Score)
             .Select(x => x.Track)
+            .ToList();
+    }
+
+    private static List<(LocalTrack Track, double Score)> ApplyTasteReRanking(
+        List<(LocalTrack Track, double Score)> ranked,
+        LocalCatalogQuery query)
+    {
+        double tasteWeight = Math.Clamp(query.PersonalizationWeight, 0.0, 2.5);
+        if (tasteWeight <= 0.0 || ranked.Count == 0)
+        {
+            return ranked;
+        }
+
+        bool hasRefinements = query.PreferredGenres is { Count: > 0 }
+            || query.DislikedArtists is { Count: > 0 }
+            || (query.PreferredAcousticness.HasValue && !query.Acousticness.HasValue);
+
+        if (!hasRefinements)
+        {
+            return ranked;
+        }
+
+        var adjusted = new List<(LocalTrack Track, double Score)>(ranked.Count);
+        foreach (var (track, score) in ranked)
+        {
+            double delta = 0.0;
+            string primaryArtist = SpotifyTrack.PrimaryArtistOf(track.Artists);
+
+            // Multi-genre synergy bonus (single artist & single genre bonuses are already applied in SQL ScoreExpression).
+            if (query.PreferredGenres is { Count: > 0 } && track.Genres.Count > 1)
+            {
+                int matchingGenres = 0;
+                foreach (string g in track.Genres)
+                {
+                    if (query.PreferredGenres.Contains(g))
+                    {
+                        matchingGenres++;
+                    }
+                }
+
+                if (matchingGenres >= 2)
+                {
+                    delta -= 0.04 * tasteWeight;
+                }
+            }
+
+            if (query.PreferredAcousticness is { } prefAcoust && !query.Acousticness.HasValue)
+            {
+                delta -= 0.04 * tasteWeight * (1.0 - Math.Min(1.0, Math.Abs(track.Acousticness - prefAcoust)));
+            }
+
+            if (query.DislikedArtists is { Count: > 0 }
+                && primaryArtist.Length > 0
+                && query.DislikedArtists.Contains(primaryArtist))
+            {
+                delta += 0.20 + 0.08 * tasteWeight;
+            }
+
+            adjusted.Add((track, score + delta));
+        }
+
+        return adjusted
+            .OrderBy(x => x.Score)
+            .ThenByDescending(x => x.Track.Popularity)
             .ToList();
     }
 
@@ -538,7 +803,7 @@ public sealed class LocalTrackCatalog
         /// Adds the condition only if at least <paramref name="minimum"/> tracks still match
         /// with it, so a narrow filter never leaves too few tracks to choose from.
         /// </summary>
-        public void AddIfAtLeast(SqliteConnection connection, string condition, int minimum)
+        public bool AddIfAtLeast(SqliteConnection connection, string condition, int minimum)
         {
             _conditions.Add(condition);
 
@@ -546,7 +811,10 @@ public sealed class LocalTrackCatalog
             if (Convert.ToInt32(command.ExecuteScalar()) < minimum)
             {
                 _conditions.RemoveAt(_conditions.Count - 1);
+                return false;
             }
+
+            return true;
         }
 
         /// <summary>

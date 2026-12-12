@@ -12,11 +12,16 @@ public sealed class SearchLocalCatalogTool : IAgentTool
 {
     private readonly LocalTrackCatalog _catalog;
     private readonly RecentTrackHistory _history;
+    private readonly UserTasteProfileService _tasteProfile;
 
-    public SearchLocalCatalogTool(LocalTrackCatalog catalog, RecentTrackHistory history)
+    public SearchLocalCatalogTool(
+        LocalTrackCatalog catalog,
+        RecentTrackHistory history,
+        UserTasteProfileService tasteProfile)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _history = history ?? throw new ArgumentNullException(nameof(history));
+        _tasteProfile = tasteProfile ?? throw new ArgumentNullException(nameof(tasteProfile));
     }
 
     public string Name => "search_local_catalog";
@@ -86,19 +91,46 @@ public sealed class SearchLocalCatalogTool : IAgentTool
 
     public Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
+        var strength = _tasteProfile.Strength;
+        bool personalize = strength != PersonalizationStrength.Off;
+        bool instrumentalOnly = _tasteProfile.InstrumentalOnly;
+
+        var excludedIds = _history.GetExcludedTrackIds();
+        if (personalize)
+        {
+            excludedIds.UnionWith(_tasteProfile.GetDislikedTrackIds());
+        }
+
+        IReadOnlySet<string>? preferredGenres = personalize ? _tasteProfile.GetPreferredGenres() : null;
+        IReadOnlySet<string>? preferredArtists = personalize ? _tasteProfile.GetPreferredArtists() : null;
+        IReadOnlySet<string>? dislikedArtists = personalize ? _tasteProfile.GetDislikedArtists() : null;
+        float? preferredAcousticness = personalize ? _tasteProfile.PreferredAcousticness : null;
+
+        float? instrumentalness = arguments.GetFloat("instrumentalness");
+        if (instrumentalOnly)
+        {
+            instrumentalness = Math.Max(instrumentalness ?? 0.90f, 0.88f);
+        }
+
         var query = new LocalCatalogQuery(
             Genres: arguments.GetStringList("genres"),
             Energy: arguments.GetFloat("energy"),
             Valence: arguments.GetFloat("valence"),
-            Instrumentalness: arguments.GetFloat("instrumentalness"),
+            Instrumentalness: instrumentalness,
             Acousticness: arguments.GetFloat("acousticness"),
             Danceability: arguments.GetFloat("danceability"),
             Tempo: arguments.GetFloat("tempo"),
             Keywords: arguments.GetString("keywords"),
             MinPopularity: arguments.GetInt("min_popularity") ?? 25,
             Limit: arguments.GetInt("limit") ?? 8,
-            ExcludedTrackIds: _history.GetExcludedTrackIds(),
-            ExcludedArtists: _history.GetRecentArtists());
+            ExcludedTrackIds: excludedIds,
+            ExcludedArtists: _history.GetRecentArtists(),
+            PreferredGenres: preferredGenres,
+            PreferredArtists: preferredArtists,
+            DislikedArtists: dislikedArtists,
+            PreferredAcousticness: preferredAcousticness,
+            PersonalizationWeight: _tasteProfile.GetCatalogPersonalizationWeight(),
+            InstrumentalOnly: instrumentalOnly);
 
         var matches = _catalog.Search(query);
         if (matches.Count == 0)
@@ -118,9 +150,31 @@ public sealed class SearchLocalCatalogTool : IAgentTool
             valence = Math.Round(t.Valence, 2),
             instrumentalness = Math.Round(t.Instrumentalness, 2),
             acousticness = Math.Round(t.Acousticness, 2),
-            tempo = Math.Round(t.Tempo, 0)
+            tempo = Math.Round(t.Tempo, 0),
+            taste_match = personalize ? GetTasteMatchLabel(t, preferredArtists, preferredGenres) : null
         });
 
         return Task.FromResult(JsonSerializer.Serialize(payload));
+    }
+
+    private static string? GetTasteMatchLabel(
+        LocalTrack track,
+        IReadOnlySet<string>? preferredArtists,
+        IReadOnlySet<string>? preferredGenres)
+    {
+        string primaryArtist = SpotifyTrack.PrimaryArtistOf(track.Artists);
+        bool artistMatch = preferredArtists is { Count: > 0 }
+            && primaryArtist.Length > 0
+            && preferredArtists.Contains(primaryArtist);
+        bool genreMatch = preferredGenres is { Count: > 0 }
+            && track.Genres.Any(preferredGenres.Contains);
+
+        return (artistMatch, genreMatch) switch
+        {
+            (true, true) => "favorite_artist+genre",
+            (true, false) => "favorite_artist",
+            (false, true) => "preferred_genre",
+            _ => null
+        };
     }
 }
