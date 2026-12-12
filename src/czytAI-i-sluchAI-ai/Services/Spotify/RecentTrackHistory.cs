@@ -1,14 +1,14 @@
 using System.IO;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace czytAI_i_sluchAI_ai.Services.Spotify;
 
 /// <summary>
-/// Tracks recently played songs (persisted in LocalAppData) to prevent repeating tracks
-/// or back-to-back artists across prompts and sessions.
+/// Tracks recently played songs to prevent repeating tracks or back-to-back artists across
+/// prompts and sessions. The list lives in memory and is persisted to a small SQLite
+/// database in LocalAppData (separate from the read-only catalog shipped with the app).
 /// </summary>
 public sealed class RecentTrackHistory
 {
@@ -29,7 +29,7 @@ public sealed class RecentTrackHistory
         _storagePath = storagePath ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "czytAI-i-sluchAI-ai",
-            "recently-played.json");
+            "history.db");
         _maxEntries = Math.Max(1, maxEntries);
         _logger = logger ?? NullLogger<RecentTrackHistory>.Instance;
         _entries = LoadEntries();
@@ -123,23 +123,65 @@ public sealed class RecentTrackHistory
         }
     }
 
+    /// <summary>
+    /// One row per remembered track; position 0 is the most recent. The whole list is
+    /// rewritten on every change, which is cheap for a few dozen rows.
+    /// </summary>
+    private const string CreateTableSql = """
+        CREATE TABLE IF NOT EXISTS played_tracks (
+            position       INTEGER PRIMARY KEY,
+            track_id       TEXT NOT NULL,
+            display_title  TEXT NOT NULL,
+            primary_artist TEXT NOT NULL,
+            played_at_utc  TEXT NOT NULL
+        )
+        """;
+
+    private SqliteConnection OpenConnection()
+    {
+        string? directory = Path.GetDirectoryName(_storagePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _storagePath }.ToString());
+        connection.Open();
+
+        using var create = connection.CreateCommand();
+        create.CommandText = CreateTableSql;
+        create.ExecuteNonQuery();
+        return connection;
+    }
+
     private List<PlayedTrackEntry> LoadEntries()
     {
         try
         {
-            if (!File.Exists(_storagePath))
+            using var connection = OpenConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT track_id, display_title, primary_artist, played_at_utc
+                  FROM played_tracks
+                 ORDER BY position
+                 LIMIT $max
+                """;
+            command.Parameters.AddWithValue("$max", _maxEntries);
+
+            var entries = new List<PlayedTrackEntry>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
             {
-                return [];
+                entries.Add(new PlayedTrackEntry
+                {
+                    TrackId = reader.GetString(0),
+                    DisplayTitle = reader.GetString(1),
+                    PrimaryArtist = reader.GetString(2),
+                    PlayedAtUtc = reader.GetDateTimeOffset(3),
+                });
             }
 
-            string json = File.ReadAllText(_storagePath);
-            var loaded = JsonSerializer.Deserialize<List<PlayedTrackEntry>>(json);
-            if (loaded is null)
-            {
-                return [];
-            }
-
-            return loaded.Take(_maxEntries).ToList();
+            return entries;
         }
         catch (Exception ex)
         {
@@ -152,14 +194,37 @@ public sealed class RecentTrackHistory
     {
         try
         {
-            string? directory = Path.GetDirectoryName(_storagePath);
-            if (!string.IsNullOrEmpty(directory))
+            using var connection = OpenConnection();
+            using var transaction = connection.BeginTransaction();
+
+            using (var clear = connection.CreateCommand())
             {
-                Directory.CreateDirectory(directory);
+                clear.CommandText = "DELETE FROM played_tracks";
+                clear.ExecuteNonQuery();
             }
 
-            string json = JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_storagePath, json);
+            using var insert = connection.CreateCommand();
+            insert.CommandText = """
+                INSERT INTO played_tracks (position, track_id, display_title, primary_artist, played_at_utc)
+                VALUES ($position, $trackId, $title, $artist, $playedAt)
+                """;
+            var position = insert.Parameters.Add("$position", SqliteType.Integer);
+            var trackId = insert.Parameters.Add("$trackId", SqliteType.Text);
+            var title = insert.Parameters.Add("$title", SqliteType.Text);
+            var artist = insert.Parameters.Add("$artist", SqliteType.Text);
+            var playedAt = insert.Parameters.Add("$playedAt", SqliteType.Text);
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                position.Value = i;
+                trackId.Value = entries[i].TrackId;
+                title.Value = entries[i].DisplayTitle;
+                artist.Value = entries[i].PrimaryArtist;
+                playedAt.Value = entries[i].PlayedAtUtc;
+                insert.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
         }
         catch (Exception ex)
         {
@@ -169,16 +234,12 @@ public sealed class RecentTrackHistory
 
     private sealed class PlayedTrackEntry
     {
-        [JsonPropertyName("track_id")]
         public string TrackId { get; set; } = string.Empty;
 
-        [JsonPropertyName("display_title")]
         public string DisplayTitle { get; set; } = string.Empty;
 
-        [JsonPropertyName("primary_artist")]
         public string PrimaryArtist { get; set; } = string.Empty;
 
-        [JsonPropertyName("played_at_utc")]
         public DateTimeOffset PlayedAtUtc { get; set; }
     }
 }

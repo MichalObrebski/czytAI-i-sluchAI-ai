@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="11.1.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.1" />
@@ -24,7 +25,8 @@
     <None Include=".env" Condition="Exists('.env')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="Data\spotify_songs.csv" Condition="Exists('Data\spotify_songs.csv')">
+    <!-- Local track catalog (SQLite), built by tools/build_catalog_db.py. -->
+    <None Include="Data\spotify_catalog.db" Condition="Exists('Data\spotify_catalog.db')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

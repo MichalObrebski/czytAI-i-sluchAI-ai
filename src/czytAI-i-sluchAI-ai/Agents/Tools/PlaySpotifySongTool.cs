@@ -16,7 +16,7 @@ public sealed class PlaySpotifySongTool : IAgentTool
     private readonly RecentTrackHistory _history;
     private readonly LocalTrackCatalog? _catalog;
 
-    /// <param name="catalog">Optional; used to name a track given by id. Absent when the CSV is missing.</param>
+    /// <param name="catalog">Optional; used to name a track given by id. Absent when the catalog database is missing.</param>
     public PlaySpotifySongTool(
         SpotifyWebApiClient spotify,
         ISpotifyPlayer player,

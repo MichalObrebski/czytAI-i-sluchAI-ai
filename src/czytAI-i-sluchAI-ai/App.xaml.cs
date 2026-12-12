@@ -106,12 +106,12 @@ public partial class App : Application
         services.AddSingleton<IAgentTool, PlaySpotifySongTool>();
         services.AddSingleton<IAgentTool, ReadScreenTextTool>();
 
-        // The local catalog (RAG) is optional: without the CSV the app runs without the
+        // The local catalog (RAG) is optional: without the database the app runs without the
         // search_local_catalog tool.
-        if (File.Exists(LocalTrackCatalog.DefaultCsvPath))
+        if (File.Exists(LocalTrackCatalog.DefaultDatabasePath))
         {
-            services.AddSingleton(sp => LocalTrackCatalog.LoadFromCsv(
-                LocalTrackCatalog.DefaultCsvPath,
+            services.AddSingleton(sp => LocalTrackCatalog.Open(
+                LocalTrackCatalog.DefaultDatabasePath,
                 sp.GetRequiredService<ILogger<LocalTrackCatalog>>()));
             services.AddSingleton<IAgentTool, SearchLocalCatalogTool>();
         }
@@ -144,13 +144,13 @@ public partial class App : Application
         // browser sign-in of option B) happen at startup rather than on the first command.
         await services.GetRequiredService<ISpotifyAccessTokenProvider>().GetAccessTokenAsync(cancellationToken);
 
-        // Reading the catalog CSV takes a moment, so it is done off the UI thread.
+        // Opening the catalog touches the disk, so it is done off the UI thread.
         var catalog = await Task.Run(() => services.GetService<LocalTrackCatalog>(), cancellationToken);
         if (catalog is null)
         {
             services.GetRequiredService<ILogger<App>>().LogWarning(
                 "Local catalog not found at {Path}; the search_local_catalog tool is disabled.",
-                LocalTrackCatalog.DefaultCsvPath);
+                LocalTrackCatalog.DefaultDatabasePath);
         }
 
         return services.GetRequiredService<Agent>();

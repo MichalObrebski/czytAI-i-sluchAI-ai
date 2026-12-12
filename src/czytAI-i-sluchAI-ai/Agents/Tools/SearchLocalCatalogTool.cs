@@ -33,7 +33,7 @@ public sealed class SearchLocalCatalogTool : IAgentTool
             {
                 type = "array",
                 items = new { type = "string" },
-                description = "1 to 3 CSV genre names, e.g. ['ambient', 'piano', 'classical', 'study', 'sleep', 'chill', 'acoustic', 'folk', 'jazz', 'new-age', 'anime', 'disney', 'goth', 'sad', 'romance', 'world-music', 'synth-pop', 'electronic', 'trip-hop', 'metal', 'rock', 'indie', 'opera', 'guitar', 'blues', 'pop-film']."
+                description = "1 to 3 catalog genre names, e.g. ['ambient', 'piano', 'classical', 'study', 'sleep', 'chill', 'acoustic', 'folk', 'jazz', 'new-age', 'anime', 'disney', 'goth', 'sad', 'romance', 'world-music', 'synth-pop', 'electronic', 'trip-hop', 'metal', 'rock', 'indie', 'opera', 'guitar', 'blues', 'pop-film']."
             },
             energy = new
             {

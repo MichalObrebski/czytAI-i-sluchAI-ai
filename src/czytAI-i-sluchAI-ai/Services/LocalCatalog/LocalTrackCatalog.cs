@@ -1,13 +1,18 @@
 using System.Globalization;
 using System.IO;
-using System.Text;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
 using czytAI_i_sluchAI_ai.Services.Spotify;
 
 namespace czytAI_i_sluchAI_ai.Services.LocalCatalog;
 
-/// <summary>A track of the local catalog with its Spotify audio features (0–1 scales, tempo in BPM).</summary>
+/// <summary>
+/// A track of the local catalog with its Spotify audio features. Unless noted, features use
+/// a 0–1 scale; <see cref="Key"/> is a pitch class (0 = C … 11 = B), <see cref="Mode"/> is
+/// 1 for major and 0 for minor, <see cref="Loudness"/> is in dB and <see cref="Tempo"/> in BPM.
+/// A tempo or time signature of 0 means the value is unknown.
+/// </summary>
 public sealed record LocalTrack(
     string TrackId,
     string TrackName,
@@ -15,13 +20,19 @@ public sealed record LocalTrack(
     string AlbumName,
     int Popularity,
     bool Explicit,
+    int DurationMs,
     float Danceability,
     float Energy,
+    int Key,
+    float Loudness,
+    int Mode,
     float Speechiness,
     float Acousticness,
     float Instrumentalness,
+    float Liveness,
     float Valence,
     float Tempo,
+    int TimeSignature,
     HashSet<string> Genres);
 
 /// <summary>What to look for in the local catalog; every criterion is optional.</summary>
@@ -41,168 +52,152 @@ public sealed record LocalCatalogQuery(
     IReadOnlySet<string>? ExcludedArtists = null);
 
 /// <summary>
-/// In-memory catalog of tracks with audio features, loaded from Data/spotify_songs.csv.
-/// Lets the model retrieve fitting tracks (RAG) without an external database or API.
+/// Catalog of tracks with audio features, stored in the read-only SQLite database
+/// Data/spotify_catalog.db (built by tools/build_catalog_db.py). Lets the model retrieve
+/// fitting tracks (RAG) without an external service.
+/// <para>
+/// A search runs in two stages: SQLite filters the tracks (using the indexes), scores them
+/// and returns only the best ones, so tens of thousands of rows never have to be read into
+/// .NET; this class then picks a varied shortlist from them.
+/// </para>
 /// </summary>
 public sealed class LocalTrackCatalog
 {
-    private readonly List<LocalTrack> _tracks;
-    private readonly Dictionary<string, LocalTrack> _tracksById;
+    /// <summary>
+    /// Audio features compared with the query, with their weight in the distance. Tempo
+    /// differences are counted per 100 BPM; the other features already use a 0–1 scale.
+    /// </summary>
+    private static readonly AudioFeature[] AudioFeatures =
+    [
+        new("energy", 1.3, 1, q => ClampUnit(q.Energy)),
+        new("valence", 1.3, 1, q => ClampUnit(q.Valence)),
+        new("instrumentalness", 1.5, 1, q => ClampUnit(q.Instrumentalness)),
+        new("acousticness", 1.0, 1, q => ClampUnit(q.Acousticness)),
+        new("danceability", 0.7, 1, q => ClampUnit(q.Danceability)),
+        new("tempo", 0.6, 100, q => q.Tempo),
+    ];
+
+    /// <summary>Score bonus (lower is better) for a track in one of the requested genres.</summary>
+    private const double GenreBonus = 0.20;
+
+    /// <summary>Score bonus for every keyword found in the track's name, album, artists or genres.</summary>
+    private const double KeywordBonus = 0.25;
+
+    /// <summary>Score bonus for a popularity of 100, scaled down linearly; a gentle tie-breaker.</summary>
+    private const double PopularityBonus = 0.08;
+
+    /// <summary>
+    /// How many of the best-scored tracks SQLite returns. Large enough to hold the diverse
+    /// pool (up to 90 different artists) even when a few artists dominate the top.
+    /// </summary>
+    private const int RankedCandidateCount = 500;
+
+    /// <summary>
+    /// The popularity index is used only when the floor keeps at most this share of the
+    /// catalog. For a broad floor, reading the table in order is several times faster than
+    /// jumping through the index, and SQLite cannot tell the two cases apart by itself
+    /// (it keeps no statistics on how values are distributed).
+    /// </summary>
+    private const double PopularityIndexMaxShare = 0.25;
+
+    /// <summary>
+    /// Columns read into a <see cref="LocalTrack"/>, in the order <see cref="ReadTrack"/>
+    /// expects: artists are joined in credited order, genres as a comma-separated list.
+    /// </summary>
+    private const string TrackColumnsSql = """
+        t.track_id, t.name, t.album, t.popularity, t.explicit, t.duration_ms,
+        t.danceability, t.energy, t.musical_key, t.loudness, t.mode, t.speechiness,
+        t.acousticness, t.instrumentalness, t.liveness, t.valence, t.tempo, t.time_signature,
+        (SELECT group_concat(a.name, ', ' ORDER BY ta.position)
+           FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
+          WHERE ta.track_id = t.id) AS artists,
+        (SELECT group_concat(g.name, ',')
+           FROM track_genres tg JOIN genres g ON g.id = tg.genre_id
+          WHERE tg.track_id = t.id) AS genres
+        """;
+
+    /// <summary>Ordinal of the score column that follows <see cref="TrackColumnsSql"/> in a search.</summary>
+    private const int ScoreOrdinal = 20;
+
+    private readonly string _connectionString;
     private readonly HashSet<string> _availableGenres;
 
-    private LocalTrackCatalog(
-        List<LocalTrack> tracks,
-        Dictionary<string, LocalTrack> tracksById,
-        HashSet<string> availableGenres)
+    private LocalTrackCatalog(string connectionString, int trackCount, HashSet<string> availableGenres)
     {
-        _tracks = tracks;
-        _tracksById = tracksById;
+        _connectionString = connectionString;
+        TrackCount = trackCount;
         _availableGenres = availableGenres;
     }
 
-    public int TrackCount => _tracks.Count;
+    public int TrackCount { get; }
 
     public IReadOnlySet<string> AvailableGenres => _availableGenres;
 
     /// <summary>
-    /// Where the catalog is expected: the build copies Data/spotify_songs.csv next to the
+    /// Where the catalog is expected: the build copies Data/spotify_catalog.db next to the
     /// executable (see the .csproj).
     /// </summary>
-    public static string DefaultCsvPath { get; } = Path.Combine(AppContext.BaseDirectory, "Data", "spotify_songs.csv");
+    public static string DefaultDatabasePath { get; } = Path.Combine(AppContext.BaseDirectory, "Data", "spotify_catalog.db");
+
+    /// <summary>Opens the catalog database read-only and reads its summary (track count, genres).</summary>
+    public static LocalTrackCatalog Open(string databasePath, ILogger? logger = null)
+    {
+        if (!File.Exists(databasePath))
+        {
+            throw new FileNotFoundException("Spotify catalog database not found.", databasePath);
+        }
+
+        string connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadOnly,
+        }.ToString();
+
+        using var connection = OpenConnection(connectionString);
+
+        using var countCommand = connection.CreateCommand();
+        countCommand.CommandText = "SELECT COUNT(*) FROM tracks";
+        int trackCount = Convert.ToInt32(countCommand.ExecuteScalar());
+
+        var availableGenres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var genresCommand = connection.CreateCommand();
+        genresCommand.CommandText = "SELECT name FROM genres";
+        using (var reader = genresCommand.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                availableGenres.Add(reader.GetString(0));
+            }
+        }
+
+        logger?.LogInformation(
+            "Spotify catalog: {TrackCount} unique tracks across {GenreCount} genres.",
+            trackCount,
+            availableGenres.Count);
+        return new LocalTrackCatalog(connectionString, trackCount, availableGenres);
+    }
 
     public bool TryGetById(string trackIdOrUri, out LocalTrack track)
     {
+        track = default!;
         if (string.IsNullOrWhiteSpace(trackIdOrUri))
         {
-            track = default!;
             return false;
         }
 
-        return _tracksById.TryGetValue(SpotifyTrack.NormalizeId(trackIdOrUri), out track!);
-    }
+        using var connection = OpenConnection(_connectionString);
+        var filter = new TrackFilter();
+        filter.Add($"t.track_id = {filter.Bind(SpotifyTrack.NormalizeId(trackIdOrUri))}");
 
-    /// <summary>Reads the CSV; a track listed under several genres becomes one entry with all of them.</summary>
-    public static LocalTrackCatalog LoadFromCsv(string csvPath, ILogger? logger = null)
-    {
-        if (!File.Exists(csvPath))
+        using var command = filter.CreateCommand(connection, $"SELECT {TrackColumnsSql} FROM tracks t {filter.Where}");
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
         {
-            throw new FileNotFoundException("Spotify catalog CSV not found.", csvPath);
+            return false;
         }
 
-        var byId = new Dictionary<string, LocalTrack>(StringComparer.Ordinal);
-        var availableGenres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        using var reader = new StreamReader(csvPath, Encoding.UTF8);
-        string? headerLine = reader.ReadLine();
-        if (string.IsNullOrWhiteSpace(headerLine))
-        {
-            return new LocalTrackCatalog([], byId, availableGenres);
-        }
-
-        var headers = ParseCsvLine(headerLine);
-        var col = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < headers.Count; i++)
-        {
-            string name = headers[i].Trim();
-            if (name.Length > 0 && !col.ContainsKey(name))
-            {
-                col[name] = i;
-            }
-        }
-
-        int idxTrackId = GetColumn(col, "track_id", 1);
-        int idxArtists = GetColumn(col, "artists", 2);
-        int idxAlbum = GetColumn(col, "album_name", 3);
-        int idxTrackName = GetColumn(col, "track_name", 4);
-        int idxPopularity = GetColumn(col, "popularity", 5);
-        int idxExplicit = GetColumn(col, "explicit", 7);
-        int idxDanceability = GetColumn(col, "danceability", 8);
-        int idxEnergy = GetColumn(col, "energy", 9);
-        int idxSpeechiness = GetColumn(col, "speechiness", 13);
-        int idxAcousticness = GetColumn(col, "acousticness", 14);
-        int idxInstrumentalness = GetColumn(col, "instrumentalness", 15);
-        int idxValence = GetColumn(col, "valence", 17);
-        int idxTempo = GetColumn(col, "tempo", 18);
-        int idxGenre = GetColumn(col, "track_genre", 20);
-
-        int requiredColumns = Math.Max(idxGenre, idxTempo) + 1;
-
-        while (reader.ReadLine() is { } line)
-        {
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                continue;
-            }
-
-            var fields = ParseCsvLine(line);
-            if (fields.Count < requiredColumns)
-            {
-                continue;
-            }
-
-            string trackId = fields[idxTrackId].Trim();
-            string trackName = fields[idxTrackName].Trim();
-            if (trackId.Length == 0 || trackName.Length == 0)
-            {
-                continue;
-            }
-
-            string genre = fields[idxGenre].Trim();
-            if (genre.Length > 0)
-            {
-                availableGenres.Add(genre);
-            }
-
-            int popularity = ParseInt(fields[idxPopularity]);
-
-            if (byId.TryGetValue(trackId, out var existing))
-            {
-                if (genre.Length > 0)
-                {
-                    existing.Genres.Add(genre);
-                }
-
-                if (popularity > existing.Popularity)
-                {
-                    byId[trackId] = existing with { Popularity = popularity };
-                }
-
-                continue;
-            }
-
-            var genres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (genre.Length > 0)
-            {
-                genres.Add(genre);
-            }
-
-            string artists = string.Join(", ", fields[idxArtists].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-            string albumName = fields[idxAlbum].Trim();
-            bool isExplicit = string.Equals(fields[idxExplicit].Trim(), "true", StringComparison.OrdinalIgnoreCase);
-
-            byId[trackId] = new LocalTrack(
-                TrackId: trackId,
-                TrackName: trackName,
-                Artists: artists,
-                AlbumName: albumName,
-                Popularity: popularity,
-                Explicit: isExplicit,
-                Danceability: ParseFloat(fields[idxDanceability]),
-                Energy: ParseFloat(fields[idxEnergy]),
-                Speechiness: ParseFloat(fields[idxSpeechiness]),
-                Acousticness: ParseFloat(fields[idxAcousticness]),
-                Instrumentalness: ParseFloat(fields[idxInstrumentalness]),
-                Valence: ParseFloat(fields[idxValence]),
-                Tempo: ParseFloat(fields[idxTempo]),
-                Genres: genres);
-        }
-
-        var tracks = byId.Values.ToList();
-        logger?.LogInformation(
-            "Spotify catalog: loaded {TrackCount} unique tracks across {GenreCount} genres.",
-            tracks.Count,
-            availableGenres.Count);
-        return new LocalTrackCatalog(tracks, byId, availableGenres);
+        track = ReadTrack(reader);
+        return true;
     }
 
     /// <summary>
@@ -227,78 +222,68 @@ public sealed class LocalTrackCatalog
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-        bool hasAudioTargets =
-            query.Energy.HasValue
-            || query.Valence.HasValue
-            || query.Instrumentalness.HasValue
-            || query.Acousticness.HasValue
-            || query.Danceability.HasValue
-            || query.Tempo.HasValue;
+        bool hasAudioTargets = AudioFeatures.Any(f => f.Target(query).HasValue);
 
-        IEnumerable<LocalTrack> candidates = _tracks;
+        using var connection = OpenConnection(_connectionString);
+        var filter = new TrackFilter();
+
+        // SQL expressions (0/1 per genre match, number of keyword hits) used both to filter
+        // and to score.
+        string? genreMatch = requestedGenres.Count == 0
+            ? null
+            : $"""
+                t.id IN (SELECT tg.track_id
+                           FROM track_genres tg JOIN genres g ON g.id = tg.genre_id
+                          WHERE g.name IN ({filter.BindAll(requestedGenres)}))
+                """;
+        var keywordMatches = keywordTokens.Select(token => KeywordMatch(filter.Bind(token.ToLowerInvariant()))).ToList();
 
         if (query.ExcludeExplicit)
         {
-            candidates = candidates.Where(t => !t.Explicit);
+            filter.Add("t.explicit = 0");
         }
 
         if (query.ExcludedTrackIds is { Count: > 0 })
         {
-            candidates = candidates.Where(t => !query.ExcludedTrackIds.Contains(t.TrackId));
+            filter.Add($"t.track_id NOT IN ({filter.BindAll(query.ExcludedTrackIds)})");
         }
 
         // First narrow by requested genres if enough matching tracks exist.
-        if (requestedGenres.Count > 0)
+        if (genreMatch is not null)
         {
-            var genreMatched = candidates.Where(t => t.Genres.Overlaps(requestedGenres)).ToList();
-            if (genreMatched.Count >= limit)
-            {
-                candidates = genreMatched;
-            }
+            filter.AddIfAtLeast(connection, genreMatch, limit);
         }
 
         // Narrow by keywords if no audio targets were provided and keyword matches exist.
-        if (!hasAudioTargets && keywordTokens.Length > 0)
+        if (!hasAudioTargets && keywordMatches.Count > 0)
         {
-            var keywordMatched = candidates.Where(t => CountKeywordMatches(t, keywordTokens) > 0).ToList();
-            if (keywordMatched.Count > 0)
-            {
-                candidates = keywordMatched;
-            }
+            filter.AddIfAtLeast(connection, string.Join(" OR ", keywordMatches), 1);
         }
 
         // Apply popularity floor only if enough tracks survive it.
-        var candidateList = candidates as List<LocalTrack> ?? candidates.ToList();
         if (minPopularity > 0)
         {
-            var popularEnough = candidateList.Where(t => t.Popularity >= minPopularity).ToList();
-            if (popularEnough.Count >= limit)
-            {
-                candidateList = popularEnough;
-            }
+            filter.AddIfAtLeast(connection, $"{PopularityColumn(connection, minPopularity)} >= {filter.Bind(minPopularity)}", limit);
         }
+
+        var ranked = ReadBestScored(connection, filter, ScoreExpression(query, filter, genreMatch, keywordMatches));
 
         // Soft-exclude very recent artists when enough alternative tracks exist.
         if (query.ExcludedArtists is { Count: > 0 })
         {
-            var freshArtists = candidateList
-                .Where(t => !query.ExcludedArtists.Contains(SpotifyTrack.PrimaryArtistOf(t.Artists)))
+            var freshArtists = ranked
+                .Where(x => !query.ExcludedArtists.Contains(SpotifyTrack.PrimaryArtistOf(x.Track.Artists)))
                 .ToList();
             if (freshArtists.Count >= limit)
             {
-                candidateList = freshArtists;
+                ranked = freshArtists;
             }
         }
-
-        var ranked = candidateList
-            .Select(track => (Track: track, Score: ComputeDistanceScore(track, query, requestedGenres, keywordTokens)))
-            .OrderBy(x => x.Score)
-            .ThenByDescending(x => x.Track.Popularity);
 
         // Build a diverse top-K pool (max 1 track per primary artist) and sample from it
         // so consecutive pages of the same book get fresh, equally fitting shortlists.
         int poolSize = Math.Max(limit * 6, 48);
-        var diversePool = new List<(LocalTrack Track, float Score)>(poolSize);
+        var diversePool = new List<(LocalTrack Track, double Score)>(poolSize);
         var seenArtists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var item in ranked)
@@ -324,11 +309,153 @@ public sealed class LocalTrackCatalog
         return WeightedSampleWithoutReplacement(diversePool, limit);
     }
 
+    /// <summary>
+    /// SQL score of a track, lower is better: the weighted RMS distance between its audio
+    /// features and the requested ones, minus bonuses for a requested genre, each keyword
+    /// hit and popularity.
+    /// </summary>
+    private static string ScoreExpression(
+        LocalCatalogQuery query,
+        TrackFilter filter,
+        string? genreMatch,
+        IReadOnlyList<string> keywordMatches)
+    {
+        var distanceTerms = new List<string>();
+        double weightTotal = 0;
+
+        foreach (var feature in AudioFeatures)
+        {
+            if (feature.Target(query) is not { } target)
+            {
+                continue;
+            }
+
+            // Squared difference in feature units, capped at 1 so one far-off feature
+            // (e.g. a tempo 300 BPM away) cannot outweigh all the others.
+            string difference = $"(t.{feature.Column} - {filter.Bind((double)target)}) / {Sql(feature.Scale)}";
+            distanceTerms.Add($"{Sql(feature.Weight)} * min(1.0, {difference} * {difference})");
+            weightTotal += feature.Weight;
+        }
+
+        var parts = new List<string>
+        {
+            distanceTerms.Count > 0
+                ? $"sqrt(({string.Join(" + ", distanceTerms)}) / {Sql(weightTotal)})"
+                : "0.0",
+        };
+
+        if (genreMatch is not null)
+        {
+            parts.Add($"- {Sql(GenreBonus)} * ({genreMatch})");
+        }
+
+        if (keywordMatches.Count > 0)
+        {
+            parts.Add($"- {Sql(KeywordBonus)} * ({string.Join(" + ", keywordMatches.Select(m => $"({m})"))})");
+        }
+
+        parts.Add($"- {Sql(PopularityBonus)} * t.popularity / 100.0");
+        return string.Join("\n", parts);
+    }
+
+    /// <summary>
+    /// The popularity column as it should appear in a floor condition: plain when the floor
+    /// is selective enough for the index to help, otherwise with a unary plus, which keeps
+    /// SQLite from using the index. The count reads only the index, so it is cheap.
+    /// </summary>
+    private string PopularityColumn(SqliteConnection connection, int minPopularity)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM tracks WHERE popularity >= $min";
+        command.Parameters.AddWithValue("$min", minPopularity);
+        int matching = Convert.ToInt32(command.ExecuteScalar());
+        return matching <= TrackCount * PopularityIndexMaxShare ? "t.popularity" : "+t.popularity";
+    }
+
+    /// <summary>
+    /// SQL condition, true (1) when the lower-case token occurs in the track name, album, an
+    /// artist name or a genre name (all kept, in lower case, in the search_text column).
+    /// </summary>
+    private static string KeywordMatch(string lowerCaseTokenParameter) =>
+        $"instr(t.search_text, {lowerCaseTokenParameter}) > 0";
+
+    /// <summary>
+    /// Scores every track matching the filter and reads only the best ones, best first.
+    /// The track details (artists, genres) are joined after the limit, so they are built for
+    /// those rows only.
+    /// </summary>
+    private static List<(LocalTrack Track, double Score)> ReadBestScored(
+        SqliteConnection connection,
+        TrackFilter filter,
+        string scoreExpression)
+    {
+        string sql = $"""
+            SELECT {TrackColumnsSql}, best.score
+              FROM (SELECT t.id, {scoreExpression} AS score, t.popularity
+                      FROM tracks t
+                      {filter.Where}
+                     ORDER BY score, t.popularity DESC
+                     LIMIT {RankedCandidateCount}) best
+              JOIN tracks t ON t.id = best.id
+             ORDER BY best.score, best.popularity DESC
+            """;
+
+        using var command = filter.CreateCommand(connection, sql);
+        using var reader = command.ExecuteReader();
+
+        var ranked = new List<(LocalTrack Track, double Score)>();
+        while (reader.Read())
+        {
+            ranked.Add((ReadTrack(reader), reader.GetDouble(ScoreOrdinal)));
+        }
+
+        return ranked;
+    }
+
+    private static SqliteConnection OpenConnection(string connectionString)
+    {
+        var connection = new SqliteConnection(connectionString);
+        connection.Open();
+        return connection;
+    }
+
+    /// <summary>Maps the columns of <see cref="TrackColumnsSql"/>; ordinals follow its column order.</summary>
+    private static LocalTrack ReadTrack(SqliteDataReader reader)
+    {
+        var genres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!reader.IsDBNull(19))
+        {
+            genres.UnionWith(reader.GetString(19).Split(',', StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        return new LocalTrack(
+            TrackId: reader.GetString(0),
+            TrackName: reader.GetString(1),
+            Artists: reader.IsDBNull(18) ? string.Empty : reader.GetString(18),
+            AlbumName: reader.GetString(2),
+            Popularity: reader.GetInt32(3),
+            Explicit: reader.GetBoolean(4),
+            DurationMs: reader.GetInt32(5),
+            Danceability: reader.GetFloat(6),
+            Energy: reader.GetFloat(7),
+            Key: reader.GetInt32(8),
+            Loudness: reader.GetFloat(9),
+            Mode: reader.GetInt32(10),
+            Speechiness: reader.GetFloat(11),
+            Acousticness: reader.GetFloat(12),
+            Instrumentalness: reader.GetFloat(13),
+            Liveness: reader.GetFloat(14),
+            Valence: reader.GetFloat(15),
+            Tempo: reader.GetFloat(16),
+            TimeSignature: reader.GetInt32(17),
+            Genres: genres);
+    }
+
     private static List<LocalTrack> WeightedSampleWithoutReplacement(
-        List<(LocalTrack Track, float Score)> pool,
+        List<(LocalTrack Track, double Score)> pool,
         int count)
     {
-        var remaining = new List<(LocalTrack Track, float Score, double Weight)>(pool.Count);
+        var remaining = new List<(LocalTrack Track, double Score, double Weight)>(pool.Count);
         double decay = Math.Max(count, 4);
         for (int i = 0; i < pool.Count; i++)
         {
@@ -336,7 +463,7 @@ public sealed class LocalTrackCatalog
             remaining.Add((pool[i].Track, pool[i].Score, weight));
         }
 
-        var picked = new List<(LocalTrack Track, float Score)>(count);
+        var picked = new List<(LocalTrack Track, double Score)>(count);
         for (int n = 0; n < count && remaining.Count > 0; n++)
         {
             double totalWeight = 0;
@@ -369,150 +496,73 @@ public sealed class LocalTrackCatalog
             .ToList();
     }
 
-    private static float ComputeDistanceScore(
-        LocalTrack track,
-        LocalCatalogQuery query,
-        HashSet<string> requestedGenres,
-        string[] keywordTokens)
-    {
-        float weightedSqSum = 0f;
-        float weightTotal = 0f;
+    private static float? ClampUnit(float? value) => value is { } v ? Math.Clamp(v, 0f, 1f) : null;
 
-        if (query.Energy.HasValue)
-        {
-            float d = track.Energy - Math.Clamp(query.Energy.Value, 0f, 1f);
-            weightedSqSum += 1.3f * d * d;
-            weightTotal += 1.3f;
-        }
+    /// <summary>A constant written as an SQL number literal (invariant culture: "0.5", not "0,5").</summary>
+    private static string Sql(double value) => value.ToString("0.0###", CultureInfo.InvariantCulture);
 
-        if (query.Valence.HasValue)
-        {
-            float d = track.Valence - Math.Clamp(query.Valence.Value, 0f, 1f);
-            weightedSqSum += 1.3f * d * d;
-            weightTotal += 1.3f;
-        }
-
-        if (query.Instrumentalness.HasValue)
-        {
-            float d = track.Instrumentalness - Math.Clamp(query.Instrumentalness.Value, 0f, 1f);
-            weightedSqSum += 1.5f * d * d;
-            weightTotal += 1.5f;
-        }
-
-        if (query.Acousticness.HasValue)
-        {
-            float d = track.Acousticness - Math.Clamp(query.Acousticness.Value, 0f, 1f);
-            weightedSqSum += 1.0f * d * d;
-            weightTotal += 1.0f;
-        }
-
-        if (query.Danceability.HasValue)
-        {
-            float d = track.Danceability - Math.Clamp(query.Danceability.Value, 0f, 1f);
-            weightedSqSum += 0.7f * d * d;
-            weightTotal += 0.7f;
-        }
-
-        if (query.Tempo.HasValue)
-        {
-            float d = Math.Clamp((track.Tempo - query.Tempo.Value) / 100f, -1f, 1f);
-            weightedSqSum += 0.6f * d * d;
-            weightTotal += 0.6f;
-        }
-
-        float score = weightTotal > 0f ? MathF.Sqrt(weightedSqSum / weightTotal) : 0f;
-
-        if (requestedGenres.Count > 0 && track.Genres.Overlaps(requestedGenres))
-        {
-            score -= 0.20f;
-        }
-
-        if (keywordTokens.Length > 0)
-        {
-            int hits = CountKeywordMatches(track, keywordTokens);
-            score -= 0.25f * hits;
-        }
-
-        // Gentle tie-breaker toward more recognizable tracks.
-        score -= 0.08f * (track.Popularity / 100f);
-
-        return score;
-    }
-
-    private static int CountKeywordMatches(LocalTrack track, string[] tokens)
-    {
-        int hits = 0;
-        foreach (string token in tokens)
-        {
-            if (track.TrackName.Contains(token, StringComparison.OrdinalIgnoreCase)
-                || track.Artists.Contains(token, StringComparison.OrdinalIgnoreCase)
-                || track.AlbumName.Contains(token, StringComparison.OrdinalIgnoreCase)
-                || track.Genres.Any(g => g.Contains(token, StringComparison.OrdinalIgnoreCase)))
-            {
-                hits++;
-            }
-        }
-
-        return hits;
-    }
-
-    private static int GetColumn(Dictionary<string, int> columns, string name, int fallbackIndex) =>
-        columns.TryGetValue(name, out int idx) ? idx : fallbackIndex;
-
-    private static int ParseInt(string value) =>
-        int.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int result) ? result : 0;
-
-    private static float ParseFloat(string value) =>
-        float.TryParse(value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float result) ? result : 0f;
+    /// <param name="Column">Column of the tracks table.</param>
+    /// <param name="Weight">Weight of the feature in the distance.</param>
+    /// <param name="Scale">Difference that counts as one unit (and is the cap of the term).</param>
+    /// <param name="Target">The value requested by the query, or null when not requested.</param>
+    private sealed record AudioFeature(string Column, double Weight, double Scale, Func<LocalCatalogQuery, float?> Target);
 
     /// <summary>
-    /// Parses a single RFC-4180 CSV line supporting quoted fields and escaped double quotes ("").
+    /// WHERE clause built from conditions on the <c>tracks t</c> table, with every value
+    /// bound as a parameter (never spliced into the SQL text).
     /// </summary>
-    private static List<string> ParseCsvLine(string line)
+    private sealed class TrackFilter
     {
-        var result = new List<string>(21);
-        var current = new StringBuilder();
-        bool inQuotes = false;
+        private readonly List<string> _conditions = [];
+        private readonly Dictionary<string, object> _parameters = [];
 
-        for (int i = 0; i < line.Length; i++)
+        /// <summary>The WHERE clause, or an empty string when there are no conditions.</summary>
+        public string Where => _conditions.Count == 0
+            ? string.Empty
+            : "WHERE " + string.Join("\n  AND ", _conditions.Select(c => $"({c})"));
+
+        /// <summary>Registers a value and returns the parameter name to put in the SQL.</summary>
+        public string Bind(object value)
         {
-            char c = line[i];
+            string name = $"$p{_parameters.Count}";
+            _parameters.Add(name, value);
+            return name;
+        }
 
-            if (inQuotes)
+        /// <summary>Registers values and returns their parameter names for an <c>IN (...)</c> list.</summary>
+        public string BindAll(IEnumerable<string> values) => string.Join(", ", values.Select(v => Bind(v)));
+
+        public void Add(string condition) => _conditions.Add(condition);
+
+        /// <summary>
+        /// Adds the condition only if at least <paramref name="minimum"/> tracks still match
+        /// with it, so a narrow filter never leaves too few tracks to choose from.
+        /// </summary>
+        public void AddIfAtLeast(SqliteConnection connection, string condition, int minimum)
+        {
+            _conditions.Add(condition);
+
+            using var command = CreateCommand(connection, $"SELECT COUNT(*) FROM tracks t {Where}");
+            if (Convert.ToInt32(command.ExecuteScalar()) < minimum)
             {
-                if (c == '"')
-                {
-                    if (i + 1 < line.Length && line[i + 1] == '"')
-                    {
-                        current.Append('"');
-                        i++;
-                    }
-                    else
-                    {
-                        inQuotes = false;
-                    }
-                }
-                else
-                {
-                    current.Append(c);
-                }
-            }
-            else if (c == '"')
-            {
-                inQuotes = true;
-            }
-            else if (c == ',')
-            {
-                result.Add(current.ToString());
-                current.Clear();
-            }
-            else
-            {
-                current.Append(c);
+                _conditions.RemoveAt(_conditions.Count - 1);
             }
         }
 
-        result.Add(current.ToString());
-        return result;
+        /// <summary>
+        /// Creates a command with every registered parameter; SQLite ignores the ones the
+        /// statement does not use.
+        /// </summary>
+        public SqliteCommand CreateCommand(SqliteConnection connection, string sql)
+        {
+            var command = connection.CreateCommand();
+            command.CommandText = sql;
+            foreach (var (name, value) in _parameters)
+            {
+                command.Parameters.AddWithValue(name, value);
+            }
+
+            return command;
+        }
     }
 }
