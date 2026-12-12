@@ -84,6 +84,8 @@ public sealed class SearchLocalCatalogTool : IAgentTool
         required = Array.Empty<string>()
     };
 
+    public AgentToolHints Hints { get; } = new("Search local music catalog", ReadOnly: true, OpenWorld: false);
+
     public Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
         var query = new LocalCatalogQuery(

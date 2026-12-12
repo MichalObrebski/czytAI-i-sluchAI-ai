@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="1.0.0.0" name="czytAI-i-sluchAI-ai.app"/>
+  <!--
+    System DPI awareness, the same WPF would set when it creates the first window.
+    Declared here so it also holds in MCP mode, where no window is created: read_screen_text
+    measures the screen with GetSystemMetrics, which in a DPI-unaware process reports scaled
+    sizes and would crop the screenshot when Windows display scaling is above 100%.
+  -->
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
+    </windowsSettings>
+  </application>
+</assembly>

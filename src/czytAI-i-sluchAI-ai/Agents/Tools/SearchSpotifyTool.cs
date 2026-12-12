@@ -33,16 +33,14 @@ public sealed class SearchSpotifyTool : IAgentTool
         required = new[] { "query" }
     };
 
+    public AgentToolHints Hints { get; } = new("Search Spotify", ReadOnly: true, OpenWorld: true);
+
     public async Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
-        string? query = arguments.GetString("query");
-        if (query is null)
-        {
-            return "Error: Missing or empty 'query' parameter.";
-        }
+        string query = arguments.GetString("query")
+            ?? throw new ArgumentException("Missing or empty 'query' parameter.");
 
         // The raw response goes to the model, which reads the fields it needs from it.
-        // Errors are reported to the model by Agent, like for every other tool.
         return await _spotify.SearchTrackJsonAsync(query, cancellationToken);
     }
 }

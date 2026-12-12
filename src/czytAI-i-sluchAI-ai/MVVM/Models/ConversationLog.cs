@@ -6,7 +6,7 @@ namespace czytAI_i_sluchAI_ai.MVVM.Models;
 /// Text of the conversation shown in the main window: messages, tool calls and log lines.
 /// Lines may be added from any thread.
 /// </summary>
-public sealed class ConversationLog
+public sealed class ConversationLog(bool showTimestamp = false)
 {
     private readonly object _lock = new();
     private readonly StringBuilder _text = new();
@@ -30,7 +30,8 @@ public sealed class ConversationLog
     {
         lock (_lock)
         {
-            _text.Append(line).Append("\r\n");
+            string time = showTimestamp && line.Length != 0 ? $"[Time: {DateTime.Now}] " : "";
+            _text.Append(time).Append(line).Append("\r\n");
         }
 
         Changed?.Invoke();

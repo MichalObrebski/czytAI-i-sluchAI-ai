@@ -34,6 +34,9 @@ public sealed class ReadScreenTextTool : IAgentTool
         required = Array.Empty<string>()
     };
 
+    // Read-only and local, but note that the text of the whole screen goes to the caller.
+    public AgentToolHints Hints { get; } = new("Read text on screen", ReadOnly: true, OpenWorld: false);
+
     public Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
         // Screenshot and OCR take a noticeable amount of time, so they run on a worker thread
@@ -43,11 +46,10 @@ public sealed class ReadScreenTextTool : IAgentTool
 
     private static string ReadScreenText(CancellationToken cancellationToken)
     {
-        // Errors are reported to the model by Agent, like for every other tool.
         string trainedDataFilePath = Path.Combine(TessDataPath, "eng.traineddata");
         if (!File.Exists(trainedDataFilePath))
         {
-            return $"Configuration Error: The OCR language file was not found at {trainedDataFilePath}.";
+            throw new FileNotFoundException($"The OCR language file was not found at {trainedDataFilePath}.");
         }
 
         byte[] screenshotPng = CapturePrimaryScreenAsPng();

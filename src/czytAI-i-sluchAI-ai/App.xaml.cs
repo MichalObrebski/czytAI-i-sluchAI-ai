@@ -7,12 +7,14 @@ using czytAI_i_sluchAI_ai.Agents.Prompts;
 using czytAI_i_sluchAI_ai.Agents.Tools;
 using czytAI_i_sluchAI_ai.Infrastructure.Configuration;
 using czytAI_i_sluchAI_ai.Infrastructure.Logging;
+using czytAI_i_sluchAI_ai.Mcp;
 using czytAI_i_sluchAI_ai.MVVM.Models;
 using czytAI_i_sluchAI_ai.MVVM.ViewModels;
 using czytAI_i_sluchAI_ai.MVVM.Views;
 using czytAI_i_sluchAI_ai.Services.LocalCatalog;
 using czytAI_i_sluchAI_ai.Services.Spotify;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace czytAI_i_sluchAI_ai;
@@ -22,8 +24,18 @@ namespace czytAI_i_sluchAI_ai;
 /// Everything is registered in a dependency injection container, and every class receives
 /// what it needs through its constructor.
 /// </summary>
+/// <remarks>
+/// The app starts in one of two modes that share the same services and tools:
+/// the window (default), or an MCP server over stdio when started with <see cref="McpServerSwitch"/>.
+/// </remarks>
 public partial class App : Application
 {
+    /// <summary>
+    /// Command-line switch that starts the app as an MCP server instead of the window, e.g.
+    /// <c>czytAI-i-sluchAI-ai.exe --mcp</c> as the command in an MCP client's configuration.
+    /// </summary>
+    public const string McpServerSwitch = "--mcp";
+
     private ServiceProvider? _services;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -33,7 +45,18 @@ public partial class App : Application
         // Keys must be loaded before any registration below reads the environment variables.
         SecretsLoader.Load();
 
-        _services = ConfigureServices().BuildServiceProvider();
+        if (e.Args.Contains(McpServerSwitch, StringComparer.OrdinalIgnoreCase))
+        {
+            // Before anything touches Console, which keeps the streams it opens first.
+            bool inTerminal = ConsoleAttacher.AttachToParentConsoleIfNeeded();
+
+            // The server runs on the thread pool, away from the UI thread, which has nothing
+            // to do in this mode but keep the process alive until Shutdown.
+            _ = Task.Run(() => RunMcpServerAsync(inTerminal));
+            return;
+        }
+
+        _services = ConfigureWindowServices().BuildServiceProvider();
 
         var window = _services.GetRequiredService<MainWindow>();
         MainWindow = window;
@@ -49,12 +72,15 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private static ServiceCollection ConfigureServices()
+    /// <summary>Services of the window mode: the shared ones plus the agent, the window and its log.</summary>
+    private static ServiceCollection ConfigureWindowServices()
     {
         var services = new ServiceCollection();
+        ConfigureServices(services);
 
         // ── Model and API: change these lines to switch what runs the agent ─────────────────
         // The model names themselves are in the agent class (CloudAgent.Models / LocalAgent.Model).
+        // Only the window has an agent; over MCP, the client's own model calls the tools.
         //
         // Cloud model through the Gemini API:
         services.AddSingleton<IChatModelClient>(sp => new GeminiChatModelClient(
@@ -74,23 +100,86 @@ public partial class App : Application
         // services.AddSingleton<IChatModelClient>(_ => new MicrosoftAIChatModelClient(<IChatClient>, "<provider name>"));
         // ─────────────────────────────────────────────────────────────────────────────────────
 
+        services.AddSingleton<ISystemPromptProvider, SystemPromptProvider>();
+
+        // Conversation shown in the window; log lines go there too.
+        var conversationLog = new ConversationLog(true);
+        services.AddSingleton(conversationLog);
+        services.AddLogging(builder => builder.AddProvider(new CallbackLoggerProvider(line => conversationLog.AppendLine(line))));
+
+        services.AddSingleton(sp => new MainViewModel(
+            sp.GetRequiredService<ConversationLog>(),
+            cancellationToken => CreateAgentAsync(sp, cancellationToken)));
+        services.AddSingleton<MainWindow>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// Runs the MCP server until the client disconnects, then exits. No window is shown.
+    /// Over stdio, standard output carries the protocol, so log lines go to standard error.
+    /// </summary>
+    /// <param name="inTerminal">Started from a terminal rather than by an MCP client.</param>
+    private async Task RunMcpServerAsync(bool inTerminal)
+    {
+        int exitCode = 0;
+        try
+        {
+            if (inTerminal)
+            {
+                Console.Error.WriteLine(
+                    "MCP server on stdio: send one JSON-RPC message per line on standard input. Ctrl+C stops it.");
+            }
+
+            var builder = Host.CreateEmptyApplicationBuilder(settings: null);
+            ConfigureServices(builder.Services);
+            builder.Logging.AddProvider(new CallbackLoggerProvider(line => Console.Error.WriteLine(line)));
+
+            // ── MCP server: the transport is chosen here; the tools are all IAgentTool registrations.
+            // For HTTP instead of stdio, use the ModelContextProtocol.AspNetCore package and WithHttpTransport().
+            builder.Services
+                .AddMcpServer()
+                .WithStdioServerTransport()
+                .WithAgentTools();
+
+            using var host = builder.Build();
+            await host.RunAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[ERROR] MCP server stopped: {ex}");
+            exitCode = 1;
+        }
+
+        // Shutdown belongs to the UI thread; this method runs on the thread pool.
+        await Dispatcher.InvokeAsync(() => Shutdown(exitCode));
+    }
+
+    /// <summary>Services shared by both modes: Spotify, the catalog and the tools.</summary>
+    private static void ConfigureServices(IServiceCollection services)
+    {
         // ── Spotify playback: keep one of the two options ───────────────────────────────────
+        // The token provider is created on first use (Deferred…), so missing keys fail only the
+        // Spotify calls, not the tools that do not use Spotify.
+        //
         // A) Open the track on this computer (desktop app, or web player in the browser).
         //    No user sign-in and no Premium needed; uses SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET.
-        services.AddSingleton<ISpotifyAccessTokenProvider>(sp => new SpotifyClientCredentialsTokenProvider(
-            RequireEnvironmentVariable("SPOTIFY_CLIENT_ID", "Add it to the .env file."),
-            RequireEnvironmentVariable("SPOTIFY_CLIENT_SECRET", "Add it to the .env file."),
-            sp.GetRequiredService<HttpClient>()));
+        services.AddSingleton<ISpotifyAccessTokenProvider>(sp => new DeferredSpotifyAccessTokenProvider(
+            () => new SpotifyClientCredentialsTokenProvider(
+                RequireEnvironmentVariable("SPOTIFY_CLIENT_ID", "Add it to the .env file."),
+                RequireEnvironmentVariable("SPOTIFY_CLIENT_SECRET", "Add it to the .env file."),
+                sp.GetRequiredService<HttpClient>())));
         services.AddSingleton<ISpotifyPlayer, SpotifyLinkPlayer>();
         //
         // B) Play on the user's Spotify device (phone, speaker, desktop app) through the Web API.
         //    Needs a one-time browser sign-in and a Premium account; uses SPOTIFY_CLIENT_ID and
         //    the optional SPOTIFY_REDIRECT_URI and SPOTIFY_DEVICE_ID. Replace the two registrations above with:
-        // services.AddSingleton<ISpotifyAccessTokenProvider>(sp => new SpotifyUserAuthenticator(
-        //     sp.GetRequiredService<HttpClient>(),
-        //     RequireEnvironmentVariable("SPOTIFY_CLIENT_ID", "Add it to the .env file."),
-        //     Environment.GetEnvironmentVariable("SPOTIFY_REDIRECT_URI"),
-        //     logger: sp.GetRequiredService<ILogger<SpotifyUserAuthenticator>>()));
+        // services.AddSingleton<ISpotifyAccessTokenProvider>(sp => new DeferredSpotifyAccessTokenProvider(
+        //     () => new SpotifyUserAuthenticator(
+        //         sp.GetRequiredService<HttpClient>(),
+        //         RequireEnvironmentVariable("SPOTIFY_CLIENT_ID", "Add it to the .env file."),
+        //         Environment.GetEnvironmentVariable("SPOTIFY_REDIRECT_URI"),
+        //         logger: sp.GetRequiredService<ILogger<SpotifyUserAuthenticator>>())));
         // services.AddSingleton<ISpotifyPlayer>(sp => new SpotifyConnectPlayer(
         //     sp.GetRequiredService<SpotifyWebApiClient>(),
         //     Environment.GetEnvironmentVariable("SPOTIFY_DEVICE_ID"),
@@ -99,9 +188,9 @@ public partial class App : Application
 
         services.AddSingleton<SpotifyWebApiClient>();
         services.AddSingleton<RecentTrackHistory>(sp => new RecentTrackHistory(logger: sp.GetRequiredService<ILogger<RecentTrackHistory>>()));
-        services.AddSingleton<ISystemPromptProvider, SystemPromptProvider>();
 
-        // Tools the model may call. Adding a tool means registering it here.
+        // Tools the model may call; the MCP server exposes the same ones.
+        // Adding a tool means registering it here.
         services.AddSingleton<IAgentTool, SearchSpotifyTool>();
         services.AddSingleton<IAgentTool, PlaySpotifySongTool>();
         services.AddSingleton<IAgentTool, ReadScreenTextTool>();
@@ -119,19 +208,6 @@ public partial class App : Application
         // One HttpClient for all APIs. The long timeout leaves room for slow model answers,
         // especially from local models on modest hardware.
         services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromMinutes(5) });
-
-        // Conversation shown in the window; log lines go there too.
-        var conversationLog = new ConversationLog();
-        services.AddSingleton(conversationLog);
-        services.AddLogging(builder => builder.AddProvider(new CallbackLoggerProvider(line => conversationLog.AppendLine(line))));
-
-        // Window.
-        services.AddSingleton(sp => new MainViewModel(
-            sp.GetRequiredService<ConversationLog>(),
-            cancellationToken => CreateAgentAsync(sp, cancellationToken)));
-        services.AddSingleton<MainWindow>();
-
-        return services;
     }
 
     /// <summary>

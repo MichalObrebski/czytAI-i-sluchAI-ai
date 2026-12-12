@@ -52,16 +52,18 @@ public sealed class PlaySpotifySongTool : IAgentTool
         required = new[] { "song_title" }
     };
 
+    // Starts playback: not read-only, but nothing is lost, so clients need not treat it as destructive.
+    public AgentToolHints Hints { get; } = new("Play song on Spotify", ReadOnly: false, OpenWorld: true);
+
     public async Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
         string? title = arguments.GetString("song_title");
         string? trackId = arguments.GetString("track_id");
         if (title is null && trackId is null)
         {
-            return "Error: Provide 'track_id' or 'song_title'.";
+            throw new ArgumentException("Provide 'track_id' or 'song_title'.");
         }
 
-        // Errors are reported to the model by Agent, like for every other tool.
         var track = trackId is not null
             ? ResolveById(trackId, title)
             : await _spotify.FindTrackAsync(title!, cancellationToken);
@@ -71,12 +73,13 @@ public sealed class PlaySpotifySongTool : IAgentTool
         }
 
         var result = await _player.PlayAsync(track, cancellationToken);
-        if (result.Started)
+        if (!result.Started)
         {
-            // Remembered so the model does not suggest the same track or artist again soon.
-            _history.Record(track);
+            throw new InvalidOperationException(result.Message);
         }
 
+        // Remembered so the model does not suggest the same track or artist again soon.
+        _history.Record(track);
         return result.Message;
     }
 

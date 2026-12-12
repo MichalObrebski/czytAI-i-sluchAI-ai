@@ -1,0 +1,12 @@
+{
+    // The app's tools as an MCP server for VS Code (Copilot agent mode). Build the project
+    // first: the server runs the built exe, because "dotnet run" may write build output to
+    // standard output, which carries the protocol.
+    "servers": {
+        "czytai-i-sluchai": {
+            "type": "stdio",
+            "command": "${workspaceFolder}/src/czytAI-i-sluchAI-ai/bin/Debug/net10.0-windows/czytAI-i-sluchAI-ai.exe",
+            "args": ["--mcp"]
+        }
+    }
+}

@@ -1,0 +1,12 @@
+{
+    // Every .cs file here belongs to the WPF project. Without this, while the project is
+    // (re)loading the C# extension may open files as standalone file-based programs, which
+    // have no WPF references and report CS7069 'WindowsBase' errors on correct code.
+    "dotnet.projects.enableFileBasedPrograms": false,
+
+    // Temporary projects the WPF build creates and deletes next to the .csproj; the editor
+    // should not try to load them as projects.
+    "files.watcherExclude": {
+        "**/*_wpftmp.csproj": true
+    }
+}
