@@ -14,19 +14,22 @@ public sealed class QueueSpotifySongTool : IAgentTool
     private readonly RecentTrackHistory _history;
     private readonly SoundtrackQueue _queue;
     private readonly LocalTrackCatalog? _catalog;
+    private readonly AiMusicCatalogService? _aiCatalog;
 
     public QueueSpotifySongTool(
         SpotifyWebApiClient spotify,
         ISpotifyPlayer player,
         RecentTrackHistory history,
         SoundtrackQueue queue,
-        LocalTrackCatalog? catalog = null)
+        LocalTrackCatalog? catalog = null,
+        AiMusicCatalogService? aiCatalog = null)
     {
         _spotify = spotify ?? throw new ArgumentNullException(nameof(spotify));
         _player = player ?? throw new ArgumentNullException(nameof(player));
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _catalog = catalog;
+        _aiCatalog = aiCatalog;
     }
 
     public string Name => "queue_spotify_song";
@@ -75,10 +78,19 @@ public sealed class QueueSpotifySongTool : IAgentTool
             return "Error: Provide 'track_id' or 'song_title'.";
         }
 
-        var track = await PlaySpotifySongTool.ResolveTrackAsync(_spotify, _catalog, trackId, title, cancellationToken);
+        var track = await PlaySpotifySongTool.ResolveTrackAsync(_spotify, _catalog, trackId, title, cancellationToken, _aiCatalog);
         if (track is null)
         {
             return $"No song found for '{title}'.";
+        }
+
+        if (_aiCatalog is { IsEnabled: true })
+        {
+            await _aiCatalog.EnsurePoolLoadedAsync(cancellationToken);
+            if (!_aiCatalog.IsAllowedInAiMode(track))
+            {
+                return $"Error: AI-mode is enabled and {track.Label} is not in the verified AI track pool. Call search_ai_catalog and pass an exact track_id from its results.";
+            }
         }
 
         var result = await _player.QueueAsync(track, cancellationToken);

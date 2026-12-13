@@ -112,6 +112,7 @@ public partial class MainWindow : Window
     private readonly MainViewModel _viewModel;
     private readonly PdfDocumentService _pdfService;
     private readonly PdfReadingContext _readingContext;
+    private readonly OverdriveEffectsController _overdriveFx;
     private readonly AppStateService _stateService = new();
     private readonly AppState _appState;
 
@@ -163,6 +164,7 @@ public partial class MainWindow : Window
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _pdfService = pdfService ?? throw new ArgumentNullException(nameof(pdfService));
         _readingContext = readingContext ?? throw new ArgumentNullException(nameof(readingContext));
+        _overdriveFx = new OverdriveEffectsController(RootShakeTransform, OverdriveFxCanvas);
         DataContext = _viewModel;
         _viewModel.ChatMessageAdded += OnChatMessageAdded;
 
@@ -180,7 +182,7 @@ public partial class MainWindow : Window
         RestorePreferences();
         RefreshRecentFilesUi();
 
-        SourceInitialized += (_, _) => WindowTitleBarHelper.ApplyDarkTitleBar(this, _isDarkTheme);
+        SourceInitialized += (_, _) => WindowTitleBarHelper.ApplyDarkTitleBar(this, App.IsDarkTheme);
         Loaded += MainWindow_Loaded;
     }
 
@@ -217,6 +219,23 @@ public partial class MainWindow : Window
             _viewModel.IsInstrumentalOnly = _appState.IsInstrumentalOnly.Value;
         }
 
+        if (_appState.IsAiModeEnabled.HasValue)
+        {
+            _viewModel.IsAiModeEnabled = _appState.IsAiModeEnabled.Value;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_appState.AiMusicStyle))
+        {
+            _viewModel.SetAiStyle(AiMusicCatalogService.ParseStyle(
+                _appState.AiMusicStyle,
+                _viewModel.SelectedAiStyle.Value));
+        }
+
+        if (_appState.AiPlaylistUrls is not null)
+        {
+            _viewModel.AiPlaylistUrls = _appState.AiPlaylistUrls;
+        }
+
         _viewModel.IsQueueExpanded = _appState.IsQueueExpanded;
 
         if (_appState.WindowWidth >= MinWidth && _appState.WindowHeight >= MinHeight)
@@ -230,7 +249,7 @@ public partial class MainWindow : Window
             WindowState = WindowState.Maximized;
         }
 
-        App.ApplyTheme(_isDarkTheme);
+        App.ApplyTheme(_isDarkTheme, _viewModel.IsAiModeEnabled);
 
         _suppressUiEvents = true;
         DarkThemeToggleButton.IsChecked = _isDarkTheme;
@@ -255,6 +274,9 @@ public partial class MainWindow : Window
         _appState.IsAutoSyncEnabled = _viewModel.IsAutoSyncEnabled;
         _appState.PersonalizationStrength = _viewModel.PersonalizationStrength.ToString();
         _appState.IsInstrumentalOnly = _viewModel.IsInstrumentalOnly;
+        _appState.IsAiModeEnabled = _viewModel.IsAiModeEnabled;
+        _appState.AiMusicStyle = _viewModel.SelectedAiStyle.Value.ToString();
+        _appState.AiPlaylistUrls = _viewModel.AiPlaylistUrls;
         _appState.IsQueueExpanded = _viewModel.IsQueueExpanded;
         _appState.IsSinglePageMode = _isSinglePageMode;
         _appState.IsMaximized = WindowState == WindowState.Maximized;
@@ -1795,7 +1817,27 @@ public partial class MainWindow : Window
     {
         if (_suppressUiEvents) return;
         _isDarkTheme = DarkThemeToggleButton.IsChecked == true;
-        App.ApplyTheme(_isDarkTheme);
+        App.ApplyTheme(_isDarkTheme, _viewModel.IsAiModeEnabled);
+    }
+
+    private void OverdriveButton_Click(object sender, RoutedEventArgs e)
+    {
+        Point origin = OverdriveButton.TranslatePoint(
+            new Point(OverdriveButton.ActualWidth / 2.0, OverdriveButton.ActualHeight / 2.0),
+            OverdriveFxCanvas);
+
+        bool turningOn = !_viewModel.IsAiModeEnabled;
+        _viewModel.IsAiModeEnabled = turningOn;
+
+        if (turningOn)
+        {
+            _overdriveFx.PlayEngageExplosion(origin, () => App.ApplyTheme(_isDarkTheme, isOverdrive: true));
+            _viewModel.TriggerRescoreIfDocumentOpen();
+        }
+        else
+        {
+            _overdriveFx.PlayPowerDownPulse(origin, () => App.ApplyTheme(_isDarkTheme, isOverdrive: false));
+        }
     }
 
     private void PrintButton_Click(object sender, RoutedEventArgs e) => PrintDocument();
@@ -2136,6 +2178,7 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
+        _overdriveFx.Stop();
         _viewModel.ChatMessageAdded -= OnChatMessageAdded;
         _viewModel.Shutdown();
         CancelPendingWork();

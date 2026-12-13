@@ -30,9 +30,12 @@ public partial class App : Application
 
     public static bool IsDarkTheme { get; private set; }
 
-    public static void ApplyTheme(bool isDark)
+    public static bool IsOverdriveTheme { get; private set; }
+
+    public static void ApplyTheme(bool isDark, bool isOverdrive = false)
     {
-        IsDarkTheme = isDark;
+        IsOverdriveTheme = isOverdrive;
+        IsDarkTheme = isOverdrive || isDark;
         if (Current is null)
         {
             return;
@@ -44,12 +47,14 @@ public partial class App : Application
             return;
         }
 
-        string uri = isDark ? "PdfReader/Themes/DarkTheme.xaml" : "PdfReader/Themes/LightTheme.xaml";
+        string uri = isOverdrive
+            ? "PdfReader/Themes/NeonOverdriveTheme.xaml"
+            : (isDark ? "PdfReader/Themes/DarkTheme.xaml" : "PdfReader/Themes/LightTheme.xaml");
         merged[0] = new ResourceDictionary { Source = new Uri(uri, UriKind.Relative) };
 
         foreach (Window window in Current.Windows)
         {
-            WindowTitleBarHelper.ApplyDarkTitleBar(window, isDark);
+            WindowTitleBarHelper.ApplyDarkTitleBar(window, IsDarkTheme);
         }
     }
 
@@ -132,11 +137,7 @@ public partial class App : Application
         var configuredTasteStrength = UserTasteProfileService.ParseStrength(
             Environment.GetEnvironmentVariable("PERSONALIZATION_STRENGTH"),
             PersonalizationStrength.Balanced);
-        string? rawInstrumentalOnly = Environment.GetEnvironmentVariable("INSTRUMENTAL_ONLY");
-        bool configuredInstrumentalOnly = rawInstrumentalOnly is not null
-            && (rawInstrumentalOnly.Equals("true", StringComparison.OrdinalIgnoreCase)
-                || rawInstrumentalOnly == "1"
-                || rawInstrumentalOnly.Equals("yes", StringComparison.OrdinalIgnoreCase));
+        bool configuredInstrumentalOnly = IsTruthyEnv(Environment.GetEnvironmentVariable("INSTRUMENTAL_ONLY"));
         services.AddSingleton(sp => new UserTasteProfileService(
             sp.GetRequiredService<SpotifyWebApiClient>(),
             sp.GetService<LocalTrackCatalog>(),
@@ -144,6 +145,19 @@ public partial class App : Application
             logger: sp.GetRequiredService<ILogger<UserTasteProfileService>>(),
             initialStrength: configuredTasteStrength,
             initialInstrumentalOnly: configuredInstrumentalOnly));
+
+        bool configuredAiMode = IsTruthyEnv(Environment.GetEnvironmentVariable("AI_MODE"));
+        var configuredAiStyle = AiMusicCatalogService.ParseStyle(
+            Environment.GetEnvironmentVariable("AI_MODE_STYLE"),
+            AiMusicStyle.Any);
+        string? configuredAiPlaylists = Environment.GetEnvironmentVariable("AI_MODE_PLAYLISTS");
+        services.AddSingleton(sp => new AiMusicCatalogService(
+            sp.GetRequiredService<SpotifyWebApiClient>(),
+            logger: sp.GetRequiredService<ILogger<AiMusicCatalogService>>(),
+            initialEnabled: configuredAiMode,
+            initialStyle: configuredAiStyle,
+            initialPlaylistsRaw: configuredAiPlaylists));
+
         services.AddSingleton<PlaybackFeedbackMonitor>();
         services.AddSingleton<ISystemPromptProvider, SystemPromptProvider>();
 
@@ -157,6 +171,7 @@ public partial class App : Application
 
         // Tools the model may call. Adding a tool means registering it here.
         services.AddSingleton<IAgentTool, SearchSpotifyTool>();
+        services.AddSingleton<IAgentTool, SearchAiCatalogTool>();
         services.AddSingleton<IAgentTool, StartSoundtrackQueueTool>();
         services.AddSingleton<IAgentTool, PlaySpotifySongTool>();
         services.AddSingleton<IAgentTool, QueueSpotifySongTool>();
@@ -188,6 +203,7 @@ public partial class App : Application
             sp.GetRequiredService<PdfReadingContext>(),
             sp.GetRequiredService<ReadingSoundtrackCoordinator>(),
             sp.GetRequiredService<UserTasteProfileService>(),
+            sp.GetRequiredService<AiMusicCatalogService>(),
             cancellationToken => CreateAgentAsync(sp, cancellationToken),
             sp.GetRequiredService<PlaybackFeedbackMonitor>()));
         services.AddSingleton<MainWindow>();
@@ -220,6 +236,12 @@ public partial class App : Application
 
         return services.GetRequiredService<Agent>();
     }
+
+    private static bool IsTruthyEnv(string? value) =>
+        value is not null
+        && (value.Equals("true", StringComparison.OrdinalIgnoreCase)
+            || value == "1"
+            || value.Equals("yes", StringComparison.OrdinalIgnoreCase));
 
     private static string RequireEnvironmentVariable(string name, string hint)
     {

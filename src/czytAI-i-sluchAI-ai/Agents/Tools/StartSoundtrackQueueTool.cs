@@ -17,19 +17,22 @@ public sealed class StartSoundtrackQueueTool : IAgentTool
     private readonly RecentTrackHistory _history;
     private readonly SoundtrackQueue _queue;
     private readonly LocalTrackCatalog? _catalog;
+    private readonly AiMusicCatalogService? _aiCatalog;
 
     public StartSoundtrackQueueTool(
         SpotifyWebApiClient spotify,
         ISpotifyPlayer player,
         RecentTrackHistory history,
         SoundtrackQueue queue,
-        LocalTrackCatalog? catalog = null)
+        LocalTrackCatalog? catalog = null,
+        AiMusicCatalogService? aiCatalog = null)
     {
         _spotify = spotify ?? throw new ArgumentNullException(nameof(spotify));
         _player = player ?? throw new ArgumentNullException(nameof(player));
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _catalog = catalog;
+        _aiCatalog = aiCatalog;
     }
 
     public string Name => "start_soundtrack_queue";
@@ -86,10 +89,17 @@ public sealed class StartSoundtrackQueueTool : IAgentTool
             return "Error: Provide a 'tracks' array containing 1 to 5 track objects.";
         }
 
+        bool aiModeActive = _aiCatalog is { IsEnabled: true };
+        if (aiModeActive)
+        {
+            await _aiCatalog!.EnsurePoolLoadedAsync(cancellationToken);
+        }
+
         var resolvedTracks = new List<SpotifyTrack>();
         var queueItems = new List<QueuedTrackItem>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         var unresolvedTitles = new List<string>();
+        var rejectedNonAiTitles = new List<string>();
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
         foreach (JsonElement item in tracksElement.EnumerateArray())
@@ -114,13 +124,19 @@ public sealed class StartSoundtrackQueueTool : IAgentTool
                 continue;
             }
 
-            var track = await PlaySpotifySongTool.ResolveTrackAsync(_spotify, _catalog, trackId, title, cancellationToken);
+            var track = await PlaySpotifySongTool.ResolveTrackAsync(_spotify, _catalog, trackId, title, cancellationToken, _aiCatalog);
             if (track is null)
             {
                 if (title is not null)
                 {
                     unresolvedTitles.Add(title);
                 }
+                continue;
+            }
+
+            if (aiModeActive && !_aiCatalog!.IsAllowedInAiMode(track))
+            {
+                rejectedNonAiTitles.Add(track.Label);
                 continue;
             }
 
@@ -141,6 +157,11 @@ public sealed class StartSoundtrackQueueTool : IAgentTool
 
         if (resolvedTracks.Count == 0)
         {
+            if (rejectedNonAiTitles.Count > 0)
+            {
+                return $"Error: AI-mode is enabled and none of the requested tracks are in the verified AI track pool ({string.Join(", ", rejectedNonAiTitles)}). Call search_ai_catalog and pass exact track_id values from its results.";
+            }
+
             return unresolvedTitles.Count > 0
                 ? $"Error: Could not find any of the requested songs on Spotify ({string.Join(", ", unresolvedTitles)})."
                 : "Error: Provide at least one valid track in 'tracks'.";
@@ -157,9 +178,20 @@ public sealed class StartSoundtrackQueueTool : IAgentTool
             _queue.SetQueue(queueItems);
         }
 
-        if (unresolvedTitles.Count > 0)
+        if (unresolvedTitles.Count > 0 || rejectedNonAiTitles.Count > 0)
         {
-            return $"{result.Message} (Could not resolve: {string.Join(", ", unresolvedTitles)}.)";
+            var notes = new List<string>();
+            if (unresolvedTitles.Count > 0)
+            {
+                notes.Add($"Could not resolve: {string.Join(", ", unresolvedTitles)}.");
+            }
+
+            if (rejectedNonAiTitles.Count > 0)
+            {
+                notes.Add($"Skipped non-AI tracks in AI-mode: {string.Join(", ", rejectedNonAiTitles)}.");
+            }
+
+            return $"{result.Message} ({string.Join(" ", notes)})";
         }
 
         return result.Message;

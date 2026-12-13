@@ -14,6 +14,7 @@ public sealed class PlaySpotifySongTool : IAgentTool
     private readonly RecentTrackHistory _history;
     private readonly SoundtrackQueue _queue;
     private readonly LocalTrackCatalog? _catalog;
+    private readonly AiMusicCatalogService? _aiCatalog;
 
     /// <param name="catalog">Optional; used to name a track given by id. Absent when the catalog database is missing.</param>
     public PlaySpotifySongTool(
@@ -21,13 +22,15 @@ public sealed class PlaySpotifySongTool : IAgentTool
         ISpotifyPlayer player,
         RecentTrackHistory history,
         SoundtrackQueue queue,
-        LocalTrackCatalog? catalog = null)
+        LocalTrackCatalog? catalog = null,
+        AiMusicCatalogService? aiCatalog = null)
     {
         _spotify = spotify ?? throw new ArgumentNullException(nameof(spotify));
         _player = player ?? throw new ArgumentNullException(nameof(player));
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _catalog = catalog;
+        _aiCatalog = aiCatalog;
     }
 
     public string Name => "play_spotify_song";
@@ -76,10 +79,19 @@ public sealed class PlaySpotifySongTool : IAgentTool
             return "Error: Provide 'track_id' or 'song_title'.";
         }
 
-        var track = await ResolveTrackAsync(_spotify, _catalog, trackId, title, cancellationToken);
+        var track = await ResolveTrackAsync(_spotify, _catalog, trackId, title, cancellationToken, _aiCatalog);
         if (track is null)
         {
             return $"No song found for '{title}'.";
+        }
+
+        if (_aiCatalog is { IsEnabled: true })
+        {
+            await _aiCatalog.EnsurePoolLoadedAsync(cancellationToken);
+            if (!_aiCatalog.IsAllowedInAiMode(track))
+            {
+                return $"Error: AI-mode is enabled and {track.Label} is not in the verified AI track pool. Call search_ai_catalog and pass an exact track_id from its results.";
+            }
         }
 
         var result = await _player.PlayAsync(track, cancellationToken);
@@ -97,7 +109,8 @@ public sealed class PlaySpotifySongTool : IAgentTool
         LocalTrackCatalog? catalog,
         string? trackId,
         string? title,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AiMusicCatalogService? aiCatalog = null)
     {
         if (trackId is null)
         {
@@ -105,8 +118,16 @@ public sealed class PlaySpotifySongTool : IAgentTool
         }
 
         string id = SpotifyTrack.NormalizeId(trackId);
-        return catalog is not null && catalog.TryGetById(id, out var known)
-            ? new SpotifyTrack(id, known.TrackName, known.Artists)
-            : new SpotifyTrack(id, title ?? id, Artist: string.Empty);
+        if (catalog is not null && catalog.TryGetById(id, out var known))
+        {
+            return new SpotifyTrack(id, known.TrackName, known.Artists);
+        }
+
+        if (aiCatalog is not null && aiCatalog.TryGetTrackById(id, out var aiTrack))
+        {
+            return aiTrack;
+        }
+
+        return new SpotifyTrack(id, title ?? id, Artist: string.Empty);
     }
 }

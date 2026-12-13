@@ -17,6 +17,9 @@ public sealed class AppState
     public bool IsAutoSyncEnabled { get; set; } = true;
     public string? PersonalizationStrength { get; set; }
     public bool? IsInstrumentalOnly { get; set; }
+    public bool? IsAiModeEnabled { get; set; }
+    public string? AiMusicStyle { get; set; }
+    public string? AiPlaylistUrls { get; set; }
     public bool IsQueueExpanded { get; set; } = true;
     public bool IsSinglePageMode { get; set; }
     public double WindowWidth { get; set; } = 1220;

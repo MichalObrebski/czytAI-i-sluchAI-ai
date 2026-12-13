@@ -1,0 +1,86 @@
+[
+  {
+    "name": "Breaking Rust",
+    "style": "Country",
+    "genres": ["outlaw country", "country", "southern rock", "americana"],
+    "mood": "gritty baritone outlaw country storytelling, dusty guitars",
+    "instrumental": false
+  },
+  {
+    "name": "Aventhis",
+    "style": "Country",
+    "genres": ["outlaw country", "country rock", "americana", "country"],
+    "mood": "driving country rock, Americana grit, rugged vocals",
+    "instrumental": false
+  },
+  {
+    "name": "Cain Walker",
+    "style": "Country",
+    "genres": ["country", "modern country", "americana"],
+    "mood": "rugged storytelling country ballad, acoustic and electric twang",
+    "instrumental": false
+  },
+  {
+    "name": "Dust & Harmony",
+    "style": "Country",
+    "genres": ["outlaw country", "southern rock", "country"],
+    "mood": "bar-room twang, smoky southern country rock",
+    "instrumental": false
+  },
+  {
+    "name": "Broken Trails",
+    "style": "Country",
+    "genres": ["country blues", "outlaw country", "country", "folk"],
+    "mood": "reflective acoustic roads, weathered country blues",
+    "instrumental": false
+  },
+  {
+    "name": "The Velvet Sundown",
+    "style": "RockFolk",
+    "genres": ["psychedelic rock", "folk rock", "retro rock", "classic rock"],
+    "mood": "1970s warm analog folk rock, dreamy psychedelic guitars",
+    "instrumental": false
+  },
+  {
+    "name": "Xania Monet",
+    "style": "RnbSoul",
+    "genres": ["r&b", "soul", "90s r&b", "neo-soul"],
+    "mood": "lush 90s R&B, smooth warm soul ballads, expressive vocals",
+    "instrumental": false
+  },
+  {
+    "name": "Enlly Blue",
+    "style": "RnbSoul",
+    "genres": ["alt-r&b", "r&b", "soul pop", "pop"],
+    "mood": "moody late-night alt-R&B, soulful atmospheric groove",
+    "instrumental": false
+  },
+  {
+    "name": "Sienna Rose",
+    "style": "PopIndie",
+    "genres": ["indie pop", "alt-pop", "dream pop", "pop"],
+    "mood": "dreamy atmospheric indie pop, lush shimmering synths",
+    "instrumental": false
+  },
+  {
+    "name": "Bleeding Verse",
+    "style": "Metal",
+    "genres": ["metalcore", "metal", "heavy rock"],
+    "mood": "dark high-energy metalcore riffs, intense dramatic breakdowns",
+    "instrumental": false
+  },
+  {
+    "name": "SerinX",
+    "style": "Metal",
+    "genres": ["alternative metal", "metal", "hard rock"],
+    "mood": "dramatic alternative metal, heavy atmospheric tension",
+    "instrumental": false
+  },
+  {
+    "name": "KIMO Sounds",
+    "style": "AmbientElectronic",
+    "genres": ["ambient", "chill electronic", "electronic", "focus", "instrumental"],
+    "mood": "melodic atmospheric electronic ambient, calm rhythmic synth textures",
+    "instrumental": true
+  }
+]

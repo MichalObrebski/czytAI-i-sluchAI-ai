@@ -12,11 +12,17 @@ namespace czytAI_i_sluchAI_ai.MVVM.ViewModels;
 /// </summary>
 public sealed class MainViewModel : ObservableObject
 {
+    public sealed record AiStyleOption(AiMusicStyle Value, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     private readonly ConversationLog _log;
     private readonly SoundtrackQueue _queue;
     private readonly PdfReadingContext _readingContext;
     private readonly ReadingSoundtrackCoordinator _coordinator;
     private readonly UserTasteProfileService _tasteProfile;
+    private readonly AiMusicCatalogService _aiCatalog;
     private readonly Func<CancellationToken, Task<Agent>> _agentFactory;
     private readonly PlaybackFeedbackMonitor? _feedbackMonitor;
     private readonly SemaphoreSlim _agentGate = new(1, 1);
@@ -30,6 +36,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _isQueueExpanded = true;
     private bool _isBusy;
     private bool _isResyncingTaste;
+    private bool _isRefreshingAiPool;
 
     public MainViewModel(
         ConversationLog log,
@@ -37,6 +44,7 @@ public sealed class MainViewModel : ObservableObject
         PdfReadingContext readingContext,
         ReadingSoundtrackCoordinator coordinator,
         UserTasteProfileService tasteProfile,
+        AiMusicCatalogService aiCatalog,
         Func<CancellationToken, Task<Agent>> agentFactory,
         PlaybackFeedbackMonitor? feedbackMonitor = null)
     {
@@ -45,6 +53,7 @@ public sealed class MainViewModel : ObservableObject
         _readingContext = readingContext ?? throw new ArgumentNullException(nameof(readingContext));
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _tasteProfile = tasteProfile ?? throw new ArgumentNullException(nameof(tasteProfile));
+        _aiCatalog = aiCatalog ?? throw new ArgumentNullException(nameof(aiCatalog));
         _agentFactory = agentFactory ?? throw new ArgumentNullException(nameof(agentFactory));
         _feedbackMonitor = feedbackMonitor;
 
@@ -71,6 +80,15 @@ public sealed class MainViewModel : ObservableObject
         };
         _tasteProfile.InstrumentalOnlyChanged += () => OnPropertyChanged(nameof(IsInstrumentalOnly));
         _tasteProfile.ProfileUpdated += () => OnPropertyChanged(nameof(TasteSyncStatus));
+        _aiCatalog.StateChanged += () =>
+        {
+            OnPropertyChanged(nameof(IsAiModeEnabled));
+            OnPropertyChanged(nameof(SelectedAiStyle));
+            OnPropertyChanged(nameof(AiPlaylistUrls));
+            OnPropertyChanged(nameof(AiModeChipText));
+            OnPropertyChanged(nameof(AiPoolStatus));
+        };
+        _aiCatalog.PoolUpdated += () => OnPropertyChanged(nameof(AiPoolStatus));
 
         _coordinator.AttachCallbacks(
             RunAutoPromptAsync,
@@ -87,6 +105,7 @@ public sealed class MainViewModel : ObservableObject
             () => IsReady);
         ClearTasteFeedbackCommand = new AsyncRelayCommand(ClearTasteFeedbackAsync);
         ResyncSpotifyTasteCommand = new AsyncRelayCommand(ResyncSpotifyTasteAsync, () => IsReady && !IsResyncingTaste);
+        RefreshAiCatalogCommand = new AsyncRelayCommand(RefreshAiCatalogAsync, () => IsReady && !IsRefreshingAiPool);
     }
 
     public event Action? ChatMessageAdded;
@@ -99,6 +118,8 @@ public sealed class MainViewModel : ObservableObject
 
     public AsyncRelayCommand ResyncSpotifyTasteCommand { get; }
 
+    public AsyncRelayCommand RefreshAiCatalogCommand { get; }
+
     public IReadOnlyList<int> AvailableWindowSizes { get; } = [1, 2, 3, 4, 5, 6, 8, 10];
 
     public IReadOnlyList<PersonalizationStrength> AvailablePersonalizationStrengths { get; } =
@@ -108,6 +129,11 @@ public sealed class MainViewModel : ObservableObject
         PersonalizationStrength.Balanced,
         PersonalizationStrength.Strong
     ];
+
+    public IReadOnlyList<AiStyleOption> AvailableAiStyles { get; } =
+        Enum.GetValues<AiMusicStyle>()
+            .Select(style => new AiStyleOption(style, AiMusicCatalogService.GetStyleDisplayName(style)))
+            .ToArray();
 
     public string LogsText => _log.Text;
 
@@ -163,6 +189,18 @@ public sealed class MainViewModel : ObservableObject
         private set
         {
             if (SetProperty(ref _isResyncingTaste, value))
+            {
+                AsyncRelayCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool IsRefreshingAiPool
+    {
+        get => _isRefreshingAiPool;
+        private set
+        {
+            if (SetProperty(ref _isRefreshingAiPool, value))
             {
                 AsyncRelayCommand.RaiseCanExecuteChanged();
             }
@@ -248,6 +286,71 @@ public sealed class MainViewModel : ObservableObject
 
     public string TasteSyncStatus => _tasteProfile.GetSyncStatusSummary();
 
+    public bool IsAiModeEnabled
+    {
+        get => _aiCatalog.IsEnabled;
+        set
+        {
+            if (_aiCatalog.IsEnabled != value)
+            {
+                _aiCatalog.IsEnabled = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(AiModeChipText));
+                _log.AppendLine($"System: Overdrive mode (AI-mode) {(value ? "enabled" : "disabled")} ({SelectedAiStyle.Label}).");
+                if (value && IsReady)
+                {
+                    _ = WarmAiCatalogAsync();
+                }
+            }
+        }
+    }
+
+    public void TriggerRescoreIfDocumentOpen()
+    {
+        if (IsReady && _readingContext.IsDocumentOpen)
+        {
+            _coordinator.TriggerManualScoreCurrentWindow();
+        }
+    }
+
+    public AiStyleOption SelectedAiStyle
+    {
+        get => AvailableAiStyles.FirstOrDefault(o => o.Value == _aiCatalog.SelectedStyle) ?? AvailableAiStyles[0];
+        set
+        {
+            if (value is not null && _aiCatalog.SelectedStyle != value.Value)
+            {
+                _aiCatalog.SelectedStyle = value.Value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(AiModeChipText));
+                _log.AppendLine($"System: AI-mode style set to {value.Label}.");
+            }
+        }
+    }
+
+    public void SetAiStyle(AiMusicStyle style)
+    {
+        _aiCatalog.SelectedStyle = style;
+    }
+
+    public string AiPlaylistUrls
+    {
+        get => _aiCatalog.CustomPlaylistsRaw;
+        set
+        {
+            if (!string.Equals(_aiCatalog.CustomPlaylistsRaw, value?.Trim() ?? string.Empty, StringComparison.Ordinal))
+            {
+                _aiCatalog.CustomPlaylistsRaw = value ?? string.Empty;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(AiPoolStatus));
+            }
+        }
+    }
+
+    public string AiModeChipText => _aiCatalog.GetChipLabel();
+
+    public string AiPoolStatus => _aiCatalog.GetPoolStatusSummary();
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         try
@@ -267,6 +370,11 @@ public sealed class MainViewModel : ObservableObject
             AppendChatMessage(ChatMessageRole.System, "Ready — open a PDF to score your reading, or ask me anything.");
 
             _coordinator.OnAgentReady();
+
+            if (_aiCatalog.IsEnabled)
+            {
+                _ = WarmAiCatalogAsync();
+            }
         }
         catch (Exception ex)
         {
@@ -388,6 +496,56 @@ public sealed class MainViewModel : ObservableObject
             IsBusy = false;
             StatusText = IsReady ? "Ready" : StatusText;
             OnPropertyChanged(nameof(TasteSyncStatus));
+        }
+    }
+
+    private async Task WarmAiCatalogAsync()
+    {
+        try
+        {
+            await _aiCatalog.EnsurePoolLoadedAsync(CancellationToken.None);
+            OnPropertyChanged(nameof(AiPoolStatus));
+        }
+        catch (Exception ex)
+        {
+            _log.AppendLine($"System Warning: Failed to warm AI music catalog. {ex.Message}");
+        }
+    }
+
+    private async Task RefreshAiCatalogAsync()
+    {
+        if (IsRefreshingAiPool)
+        {
+            return;
+        }
+
+        try
+        {
+            IsRefreshingAiPool = true;
+            IsBusy = true;
+            StatusText = "Refreshing AI pool...";
+            _log.AppendLine("System: Refreshing verified AI music catalog from Spotify...");
+
+            int count = await _aiCatalog.EnsurePoolLoadedAsync(CancellationToken.None, forceRefresh: true);
+            string summary = _aiCatalog.GetPoolStatusSummary();
+            string notice = count > 0
+                ? $"Refreshed {summary}."
+                : "No AI tracks loaded — check your Spotify connection or playlist URLs in Logs.";
+
+            _log.AppendLine($"System: {notice}");
+            AppendChatMessage(ChatMessageRole.System, notice);
+        }
+        catch (Exception ex)
+        {
+            _log.AppendLine($"System Error: AI catalog refresh failed. {ex.Message}");
+            AppendChatMessage(ChatMessageRole.Error, $"AI catalog refresh failed. {ex.Message}");
+        }
+        finally
+        {
+            IsRefreshingAiPool = false;
+            IsBusy = false;
+            StatusText = IsReady ? "Ready" : StatusText;
+            OnPropertyChanged(nameof(AiPoolStatus));
         }
     }
 

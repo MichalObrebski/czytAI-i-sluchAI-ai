@@ -13,15 +13,18 @@ public sealed class SearchLocalCatalogTool : IAgentTool
     private readonly LocalTrackCatalog _catalog;
     private readonly RecentTrackHistory _history;
     private readonly UserTasteProfileService _tasteProfile;
+    private readonly AiMusicCatalogService? _aiCatalog;
 
     public SearchLocalCatalogTool(
         LocalTrackCatalog catalog,
         RecentTrackHistory history,
-        UserTasteProfileService tasteProfile)
+        UserTasteProfileService tasteProfile,
+        AiMusicCatalogService? aiCatalog = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _tasteProfile = tasteProfile ?? throw new ArgumentNullException(nameof(tasteProfile));
+        _aiCatalog = aiCatalog;
     }
 
     public string Name => "search_local_catalog";
@@ -91,6 +94,12 @@ public sealed class SearchLocalCatalogTool : IAgentTool
 
     public Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
+        if (_aiCatalog is { IsEnabled: true })
+        {
+            return Task.FromResult(
+                "AI-mode is currently enabled. Do not use search_local_catalog; call search_ai_catalog instead to select only verified AI-generated tracks on Spotify.");
+        }
+
         var strength = _tasteProfile.Strength;
         bool personalize = strength != PersonalizationStrength.Off;
         bool instrumentalOnly = _tasteProfile.InstrumentalOnly;

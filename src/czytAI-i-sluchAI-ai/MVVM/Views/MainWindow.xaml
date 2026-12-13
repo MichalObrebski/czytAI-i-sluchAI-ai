@@ -120,12 +120,16 @@
     </Window.Resources>
 
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+        <Grid x:Name="RootContentGrid">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="RootShakeTransform" />
+            </Grid.RenderTransform>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
         <!-- TOP TOOLBAR -->
         <Border Grid.Row="0"
@@ -420,6 +424,31 @@
                             <Path Data="{StaticResource IconInfo}"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                         </Viewbox>
+                    </Button>
+
+                    <Border Style="{StaticResource ToolbarSeparatorStyle}" />
+
+                    <Button x:Name="OverdriveButton"
+                            Style="{StaticResource OverdriveButtonStyle}"
+                            Click="OverdriveButton_Click"
+                            ToolTip="Toggle Overdrive Mode (Cyberpunk Neon + AI-generated songs on Spotify)">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Viewbox Width="13" Height="13" Margin="0,0,5,0">
+                                <Path Data="{StaticResource IconBolt}">
+                                    <Path.Style>
+                                        <Style TargetType="Path">
+                                            <Setter Property="Fill" Value="#FF2A85" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsAiModeEnabled}" Value="True">
+                                                    <Setter Property="Fill" Value="#00F0FF" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                            </Viewbox>
+                            <TextBlock Text="Overdrive mode" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Button>
 
                     <Border Style="{StaticResource ToolbarSeparatorStyle}" />
@@ -949,6 +978,19 @@
                                                Foreground="{DynamicResource AccentBrush}" />
                                 </Border>
 
+                                <!-- Overdrive (AI-Mode) -->
+                                <Border CornerRadius="9"
+                                        Padding="7,2"
+                                        Margin="0,0,5,3"
+                                        Background="{DynamicResource CheckedFillBrush}"
+                                        Visibility="{Binding IsAiModeEnabled, Converter={StaticResource BoolToVisibility}}"
+                                        ToolTip="Overdrive mode active: Cyberpunk Neon + verified AI-generated songs on Spotify">
+                                    <TextBlock Text="{Binding AiModeChipText}"
+                                               FontSize="10.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource AccentBrush}" />
+                                </Border>
+
                                 <!-- Window Size -->
                                 <Border CornerRadius="9"
                                         Padding="7,2"
@@ -1007,123 +1049,189 @@
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                             BorderThickness="1"
                             Visibility="{Binding IsSettingsOpen, Converter={StaticResource BoolToVisibility}}">
-                        <StackPanel>
-                            <TextBlock Text="PLAYBACK &amp; READING"
-                                       FontSize="10"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource TextSecondaryBrush}"
-                                       Margin="0,0,0,7" />
+                        <ScrollViewer MaxHeight="390"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel>
+                                <TextBlock Text="PLAYBACK &amp; READING"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,0,0,7" />
 
-                            <DockPanel Margin="0,0,0,8">
-                                <CheckBox DockPanel.Dock="Right"
-                                          Style="{StaticResource ToggleSwitchStyle}"
-                                          IsChecked="{Binding IsAutoSyncEnabled}" />
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock Text="Auto-queue"
-                                               FontSize="12"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextPrimaryBrush}" />
-                                    <TextBlock Text="Score on PDF open &amp; page turns"
-                                               FontSize="10.5"
-                                               Foreground="{DynamicResource TextSecondaryBrush}" />
-                                </StackPanel>
-                            </DockPanel>
-
-                            <DockPanel Margin="0,0,0,8">
-                                <CheckBox DockPanel.Dock="Right"
-                                          Style="{StaticResource ToggleSwitchStyle}"
-                                          IsChecked="{Binding IsInstrumentalOnly}" />
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock Text="Instrumental only"
-                                               FontSize="12"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextPrimaryBrush}" />
-                                    <TextBlock Text="Exclude tracks with vocals or lyrics"
-                                               FontSize="10.5"
-                                               Foreground="{DynamicResource TextSecondaryBrush}" />
-                                </StackPanel>
-                            </DockPanel>
-
-                            <DockPanel>
-                                <ComboBox DockPanel.Dock="Right"
-                                          Width="64"
-                                          Style="{StaticResource NonEditableComboBoxStyle}"
-                                          ItemsSource="{Binding AvailableWindowSizes}"
-                                          SelectedItem="{Binding PageWindowSize}"
-                                          ToolTip="Number of pages in the lookahead reading window" />
-                                <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
-                                    <TextBlock Text="Lookahead window"
-                                               FontSize="12"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextPrimaryBrush}" />
-                                    <TextBlock Text="Pages scored ahead"
-                                               FontSize="10.5"
-                                               Foreground="{DynamicResource TextSecondaryBrush}" />
-                                </StackPanel>
-                            </DockPanel>
-
-                            <Border Height="1"
-                                    Margin="0,9"
-                                    Background="{DynamicResource BorderSubtleBrush}" />
-
-                            <TextBlock Text="SPOTIFY PERSONALIZATION"
-                                       FontSize="10"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource TextSecondaryBrush}"
-                                       Margin="0,0,0,7" />
-
-                            <DockPanel>
-                                <ComboBox DockPanel.Dock="Right"
-                                          Width="98"
-                                          Style="{StaticResource NonEditableComboBoxStyle}"
-                                          ItemsSource="{Binding AvailablePersonalizationStrengths}"
-                                          SelectedItem="{Binding PersonalizationStrength}"
-                                          ToolTip="How strongly your Spotify listening history shapes song picks" />
-                                <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
-                                    <TextBlock Text="Taste strength"
-                                               FontSize="12"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextPrimaryBrush}" />
-                                    <TextBlock Text="Influence of Spotify history"
-                                               FontSize="10.5"
-                                               Foreground="{DynamicResource TextSecondaryBrush}" />
-                                </StackPanel>
-                            </DockPanel>
-
-                            <TextBlock Text="{Binding TasteSyncStatus}"
-                                       FontSize="10.5"
-                                       Margin="0,7,0,7"
-                                       TextTrimming="CharacterEllipsis"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" />
-
-                            <UniformGrid Columns="2">
-                                <Button Margin="0,0,4,0"
-                                        Style="{StaticResource CompactActionButtonStyle}"
-                                        Command="{Binding ClearTasteFeedbackCommand}"
-                                        ToolTip="Wipe saved test skips &amp; artist scores while keeping your synced Spotify profile">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Viewbox Width="12" Height="12" Margin="0,0,5,0">
-                                            <Path Data="{StaticResource IconReset}"
-                                                  Fill="{DynamicResource TextPrimaryBrush}" />
-                                        </Viewbox>
-                                        <TextBlock Text="Clear Skips" VerticalAlignment="Center" />
+                                <DockPanel Margin="0,0,0,8">
+                                    <CheckBox DockPanel.Dock="Right"
+                                              Style="{StaticResource ToggleSwitchStyle}"
+                                              IsChecked="{Binding IsAutoSyncEnabled}" />
+                                    <StackPanel Margin="0,0,8,0">
+                                        <TextBlock Text="Auto-queue"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="Score on PDF open &amp; page turns"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
                                     </StackPanel>
-                                </Button>
+                                </DockPanel>
 
-                                <Button Margin="4,0,0,0"
-                                        Style="{StaticResource CompactActionButtonStyle}"
-                                        Command="{Binding ResyncSpotifyTasteCommand}"
-                                        ToolTip="Re-fetch your Spotify top artists/tracks and rebuild Sonic DNA">
+                                <DockPanel Margin="0,0,0,8">
+                                    <CheckBox DockPanel.Dock="Right"
+                                              Style="{StaticResource ToggleSwitchStyle}"
+                                              IsChecked="{Binding IsInstrumentalOnly}" />
+                                    <StackPanel Margin="0,0,8,0">
+                                        <TextBlock Text="Instrumental only"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="Exclude tracks with vocals or lyrics"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <DockPanel>
+                                    <ComboBox DockPanel.Dock="Right"
+                                              Width="64"
+                                              Style="{StaticResource NonEditableComboBoxStyle}"
+                                              ItemsSource="{Binding AvailableWindowSizes}"
+                                              SelectedItem="{Binding PageWindowSize}"
+                                              ToolTip="Number of pages in the lookahead reading window" />
+                                    <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Lookahead window"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="Pages scored ahead"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <Border Height="1"
+                                        Margin="0,9"
+                                        Background="{DynamicResource BorderSubtleBrush}" />
+
+                                <TextBlock Text="OVERDRIVE (AI-MODE)"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,0,0,2" />
+                                <TextBlock Text="Toggle with Overdrive mode in the top toolbar"
+                                           FontSize="10"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,0,0,7" />
+
+                                <DockPanel Margin="0,0,0,7">
+                                    <ComboBox DockPanel.Dock="Right"
+                                              Width="132"
+                                              Style="{StaticResource NonEditableComboBoxStyle}"
+                                              ItemsSource="{Binding AvailableAiStyles}"
+                                              DisplayMemberPath="Label"
+                                              SelectedItem="{Binding SelectedAiStyle}"
+                                              ToolTip="Filter Overdrive AI-mode by genre/style or your custom AI Spotify playlists" />
+                                    <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
+                                        <TextBlock Text="AI style"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="Genre or playlist source"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <TextBlock Text="Custom Spotify AI playlists (optional)"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Margin="0,0,0,4" />
+                                <TextBox Style="{StaticResource CompactTextBoxStyle}"
+                                         Height="28"
+                                         FontSize="11"
+                                         Text="{Binding AiPlaylistUrls, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Comma or space-separated public Spotify AI playlist URLs, spotify:playlist:... URIs, or IDs" />
+
+                                <TextBlock Text="{Binding AiPoolStatus}"
+                                           FontSize="10"
+                                           Margin="0,6,0,6"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+
+                                <Button Style="{StaticResource CompactActionButtonStyle}"
+                                        Command="{Binding RefreshAiCatalogCommand}"
+                                        ToolTip="Re-fetch curated AI artists and custom AI playlists from Spotify">
                                     <StackPanel Orientation="Horizontal">
                                         <Viewbox Width="12" Height="12" Margin="0,0,5,0">
                                             <Path Data="{StaticResource IconRefresh}"
                                                   Fill="{DynamicResource TextPrimaryBrush}" />
                                         </Viewbox>
-                                        <TextBlock Text="Re-sync Spotify" VerticalAlignment="Center" />
+                                        <TextBlock Text="Refresh AI Pool" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
-                            </UniformGrid>
-                        </StackPanel>
+
+                                <Border Height="1"
+                                        Margin="0,9"
+                                        Background="{DynamicResource BorderSubtleBrush}" />
+
+                                <TextBlock Text="SPOTIFY PERSONALIZATION"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,0,0,7" />
+
+                                <DockPanel>
+                                    <ComboBox DockPanel.Dock="Right"
+                                              Width="98"
+                                              Style="{StaticResource NonEditableComboBoxStyle}"
+                                              ItemsSource="{Binding AvailablePersonalizationStrengths}"
+                                              SelectedItem="{Binding PersonalizationStrength}"
+                                              ToolTip="How strongly your Spotify listening history shapes song picks" />
+                                    <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Taste strength"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="Influence of Spotify history"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <TextBlock Text="{Binding TasteSyncStatus}"
+                                           FontSize="10.5"
+                                           Margin="0,7,0,7"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+
+                                <UniformGrid Columns="2">
+                                    <Button Margin="0,0,4,0"
+                                            Style="{StaticResource CompactActionButtonStyle}"
+                                            Command="{Binding ClearTasteFeedbackCommand}"
+                                            ToolTip="Wipe saved test skips &amp; artist scores while keeping your synced Spotify profile">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="12" Height="12" Margin="0,0,5,0">
+                                                <Path Data="{StaticResource IconReset}"
+                                                      Fill="{DynamicResource TextPrimaryBrush}" />
+                                            </Viewbox>
+                                            <TextBlock Text="Clear Skips" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Margin="4,0,0,0"
+                                            Style="{StaticResource CompactActionButtonStyle}"
+                                            Command="{Binding ResyncSpotifyTasteCommand}"
+                                            ToolTip="Re-fetch your Spotify top artists/tracks and rebuild Sonic DNA">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="12" Height="12" Margin="0,0,5,0">
+                                                <Path Data="{StaticResource IconRefresh}"
+                                                      Fill="{DynamicResource TextPrimaryBrush}" />
+                                            </Viewbox>
+                                            <TextBlock Text="Re-sync Spotify" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </UniformGrid>
+                            </StackPanel>
+                        </ScrollViewer>
                     </Border>
 
                     <!-- Collapsible Soundtrack Queue -->
@@ -1647,5 +1755,11 @@
                 </StackPanel>
             </Grid>
         </Border>
+        </Grid>
+
+        <Canvas x:Name="OverdriveFxCanvas"
+                IsHitTestVisible="False"
+                ClipToBounds="True"
+                Panel.ZIndex="999" />
     </Grid>
 </Window>

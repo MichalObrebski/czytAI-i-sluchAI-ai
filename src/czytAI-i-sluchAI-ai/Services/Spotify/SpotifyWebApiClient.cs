@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace czytAI_i_sluchAI_ai.Services.Spotify;
 
@@ -380,6 +381,129 @@ public sealed class SpotifyWebApiClient
 
         return new SpotifyTrack(id, name, string.Join(", ", artistNames));
     }
+
+    /// <summary>
+    /// Searches Spotify for up to <paramref name="limit"/> tracks (clamped to 1..10 for Dev Mode).
+    /// Returns an empty list if nothing matches or the endpoint fails.
+    /// </summary>
+    public async Task<IReadOnlyList<SpotifyTrack>> SearchTracksAsync(
+        string query,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return [];
+        }
+
+        int clampedLimit = Math.Clamp(limit, 1, 10);
+        string url = $"{ApiBase}/search?q={Uri.EscapeDataString(query.Trim())}&type=track&limit={clampedLimit}";
+        using var json = await TryGetJsonAsync(url, cancellationToken);
+        if (json is null
+            || !json.RootElement.TryGetProperty("tracks", out var tracksObj)
+            || tracksObj.ValueKind != JsonValueKind.Object
+            || !tracksObj.TryGetProperty("items", out var items)
+            || items.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var tracks = new List<SpotifyTrack>();
+        foreach (JsonElement item in items.EnumerateArray())
+        {
+            if (TryParseTrack(item) is { } track)
+            {
+                tracks.Add(track);
+            }
+        }
+
+        return tracks;
+    }
+
+    /// <summary>
+    /// Fetches tracks from a Spotify playlist (supports both 2026 <c>/items</c> and legacy <c>/tracks</c> endpoints).
+    /// </summary>
+    public async Task<IReadOnlyList<SpotifyTrack>> GetPlaylistTracksAsync(
+        string playlistId,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(playlistId))
+        {
+            return [];
+        }
+
+        int clampedLimit = Math.Clamp(limit, 1, 50);
+        string encodedId = Uri.EscapeDataString(playlistId.Trim());
+
+        using var itemsJson = await TryGetJsonAsync($"{ApiBase}/playlists/{encodedId}/items?limit={clampedLimit}", cancellationToken);
+        JsonDocument? doc = itemsJson;
+        using var fallbackJson = doc is null
+            ? await TryGetJsonAsync($"{ApiBase}/playlists/{encodedId}/tracks?limit={clampedLimit}", cancellationToken)
+            : null;
+        doc ??= fallbackJson;
+
+        if (doc is null
+            || !doc.RootElement.TryGetProperty("items", out var items)
+            || items.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var tracks = new List<SpotifyTrack>();
+        foreach (JsonElement entry in items.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            JsonElement trackEl = default;
+            bool hasTrack = (entry.TryGetProperty("item", out trackEl) && trackEl.ValueKind == JsonValueKind.Object)
+                || (entry.TryGetProperty("track", out trackEl) && trackEl.ValueKind == JsonValueKind.Object);
+            if (!hasTrack)
+            {
+                continue;
+            }
+
+            if (TryParseTrack(trackEl) is { } track)
+            {
+                tracks.Add(track);
+            }
+        }
+
+        return tracks;
+    }
+
+    /// <summary>
+    /// Extracts a Spotify playlist id from an open.spotify.com URL, <c>spotify:playlist:</c> URI, or bare id.
+    /// </summary>
+    public static string? TryExtractPlaylistId(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return null;
+        }
+
+        string trimmed = input.Trim();
+        const string uriPrefix = "spotify:playlist:";
+        if (trimmed.StartsWith(uriPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            string idPart = trimmed[uriPrefix.Length..].Split('?', '&', '#')[0].Trim();
+            return IsValidSpotifyId(idPart) ? idPart : null;
+        }
+
+        var urlMatch = Regex.Match(trimmed, @"open\.spotify\.com/(?:intl-[a-z-]+/)?playlist/([A-Za-z0-9]{16,32})", RegexOptions.IgnoreCase);
+        if (urlMatch.Success)
+        {
+            return urlMatch.Groups[1].Value;
+        }
+
+        return IsValidSpotifyId(trimmed) ? trimmed : null;
+    }
+
+    private static bool IsValidSpotifyId(string value) =>
+        value.Length is >= 16 and <= 32 && value.All(char.IsLetterOrDigit);
 
     private static string? TryGetString(JsonElement obj, string propertyName) =>
         obj.TryGetProperty(propertyName, out var prop) && prop.ValueKind == JsonValueKind.String

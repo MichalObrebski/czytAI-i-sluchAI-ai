@@ -9,10 +9,12 @@ namespace czytAI_i_sluchAI_ai.Agents.Tools;
 public sealed class SearchSpotifyTool : IAgentTool
 {
     private readonly SpotifyWebApiClient _spotify;
+    private readonly AiMusicCatalogService? _aiCatalog;
 
-    public SearchSpotifyTool(SpotifyWebApiClient spotify)
+    public SearchSpotifyTool(SpotifyWebApiClient spotify, AiMusicCatalogService? aiCatalog = null)
     {
         _spotify = spotify ?? throw new ArgumentNullException(nameof(spotify));
+        _aiCatalog = aiCatalog;
     }
 
     public string Name => "search_spotify_track";
@@ -35,6 +37,11 @@ public sealed class SearchSpotifyTool : IAgentTool
 
     public async Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
+        if (_aiCatalog is { IsEnabled: true })
+        {
+            return "AI-mode is currently enabled. Do not use search_spotify_track; call search_ai_catalog instead to select only verified AI-generated tracks on Spotify.";
+        }
+
         string? query = arguments.GetString("query");
         if (query is null)
         {

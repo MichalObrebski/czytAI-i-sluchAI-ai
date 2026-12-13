@@ -28,6 +28,10 @@
     <None Include="Data\spotify_catalog.db" Condition="Exists('Data\spotify_catalog.db')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- Curated roster of confirmed AI-generated Spotify artists for AI-mode. -->
+    <None Include="Data\ai_artists.json" Condition="Exists('Data\ai_artists.json')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <!-- App branding logo & window/exe icons -->
     <Resource Include="Assets\logo.jpeg" />
     <Resource Include="Assets\logo_mark.png" />
