@@ -23,8 +23,14 @@ public sealed class PdfDocumentService : IDisposable
 
     private IntPtr _document = IntPtr.Zero;
     private string _filePath = string.Empty;
+    private string _displayName = string.Empty;
     private List<PageMetrics> _pages = [];
     private bool _disposed;
+
+    // Bytes of a document opened from memory, pinned because PDFium reads them until the
+    // document is closed. Not allocated for documents opened from a file.
+    private GCHandle _memoryHandle;
+    private long _memoryLength;
 
     public bool IsOpen
     {
@@ -37,7 +43,27 @@ public sealed class PdfDocumentService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Where the open document came from: a full file path, or the URL of a document opened
+    /// from memory (see <see cref="IsFromMemory"/>). Also the document's identity for the reader.
+    /// </summary>
     public string FilePath => _filePath;
+
+    /// <summary>Name to show for the document, e.g. in the title bar.</summary>
+    public string DisplayName => _displayName;
+
+    /// <summary>True when the document was opened from memory (downloaded), not from a file.</summary>
+    public bool IsFromMemory
+    {
+        get
+        {
+            lock (PdfiumLock)
+            {
+                return _memoryHandle.IsAllocated;
+            }
+        }
+    }
+
     public int PageCount => _pages.Count;
     public IReadOnlyList<PageMetrics> Pages => _pages;
 
@@ -68,59 +94,113 @@ public sealed class PdfDocumentService : IDisposable
             IntPtr newDoc = PdfiumNative.FPDF_LoadDocument(fullPath, password);
             if (newDoc == IntPtr.Zero)
             {
-                uint err = PdfiumNative.FPDF_GetLastError();
-                return err switch
-                {
-                    PdfiumNative.FPDF_ERR_PASSWORD => new PdfOpenResult(
-                        PdfOpenStatus.PasswordRequired,
-                        string.IsNullOrEmpty(password)
-                            ? "This PDF is password-protected."
-                            : "Incorrect password. Please try again."),
-                    PdfiumNative.FPDF_ERR_FORMAT => new PdfOpenResult(
-                        PdfOpenStatus.InvalidFormat,
-                        "The file is not a valid PDF document or is corrupted."),
-                    PdfiumNative.FPDF_ERR_FILE => new PdfOpenResult(
-                        PdfOpenStatus.FileNotFound,
-                        "Could not open the PDF file. It may be locked or inaccessible."),
-                    PdfiumNative.FPDF_ERR_SECURITY => new PdfOpenResult(
-                        PdfOpenStatus.UnsupportedSecurity,
-                        "This PDF uses an unsupported security handler."),
-                    _ => new PdfOpenResult(
-                        PdfOpenStatus.UnknownError,
-                        $"Failed to open PDF (error code {err}).")
-                };
+                return LoadErrorLocked(password);
             }
 
-            // Close any previously open document now that the new one succeeded.
-            CloseLocked();
-
-            _document = newDoc;
-            _filePath = fullPath;
-
-            int count = PdfiumNative.FPDF_GetPageCount(_document);
-            var metrics = new List<PageMetrics>(Math.Max(0, count));
-            for (int i = 0; i < count; i++)
-            {
-                double w = 612;
-                double h = 792;
-                if (PdfiumNative.FPDF_GetPageSizeByIndex(_document, i, out double pw, out double ph) != 0 && pw > 0 && ph > 0)
-                {
-                    w = pw;
-                    h = ph;
-                }
-
-                string label = ReadPageLabelLocked(_document, i);
-                if (string.IsNullOrWhiteSpace(label))
-                {
-                    label = (i + 1).ToString();
-                }
-
-                metrics.Add(new PageMetrics(i, w, h, label));
-            }
-
-            _pages = metrics;
+            AdoptDocumentLocked(newDoc, fullPath, Path.GetFileName(fullPath), default, 0);
             return new PdfOpenResult(PdfOpenStatus.Success);
         }
+    }
+
+    /// <summary>
+    /// Opens a document held in memory, such as one downloaded from the internet, without
+    /// writing it to disk. The array is pinned until the document is closed, and must not be
+    /// changed afterwards.
+    /// </summary>
+    /// <param name="source">Where the bytes came from (the URL); becomes <see cref="FilePath"/>.</param>
+    /// <param name="displayName">Name to show for the document.</param>
+    public PdfOpenResult OpenFromMemory(byte[] data, string source, string displayName, string? password = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(data);
+
+        if (data.Length == 0)
+        {
+            return new PdfOpenResult(PdfOpenStatus.InvalidFormat, "The downloaded document is empty.");
+        }
+
+        lock (PdfiumLock)
+        {
+            EnsureLibraryInitializedLocked();
+
+            var handle = GCHandle.Alloc(data, GCHandleType.Pinned);
+            IntPtr newDoc = PdfiumNative.FPDF_LoadMemDocument64(handle.AddrOfPinnedObject(), (nuint)data.Length, password);
+            if (newDoc == IntPtr.Zero)
+            {
+                PdfOpenResult error = LoadErrorLocked(password);
+                handle.Free();
+                return error;
+            }
+
+            AdoptDocumentLocked(newDoc, source, displayName, handle, data.Length);
+            return new PdfOpenResult(PdfOpenStatus.Success);
+        }
+    }
+
+    /// <summary>Describes why PDFium could not load a document; call right after the failed load.</summary>
+    private static PdfOpenResult LoadErrorLocked(string? password)
+    {
+        uint err = PdfiumNative.FPDF_GetLastError();
+        return err switch
+        {
+            PdfiumNative.FPDF_ERR_PASSWORD => new PdfOpenResult(
+                PdfOpenStatus.PasswordRequired,
+                string.IsNullOrEmpty(password)
+                    ? "This PDF is password-protected."
+                    : "Incorrect password. Please try again."),
+            PdfiumNative.FPDF_ERR_FORMAT => new PdfOpenResult(
+                PdfOpenStatus.InvalidFormat,
+                "The file is not a valid PDF document or is corrupted."),
+            PdfiumNative.FPDF_ERR_FILE => new PdfOpenResult(
+                PdfOpenStatus.FileNotFound,
+                "Could not open the PDF file. It may be locked or inaccessible."),
+            PdfiumNative.FPDF_ERR_SECURITY => new PdfOpenResult(
+                PdfOpenStatus.UnsupportedSecurity,
+                "This PDF uses an unsupported security handler."),
+            _ => new PdfOpenResult(
+                PdfOpenStatus.UnknownError,
+                $"Failed to open PDF (error code {err}).")
+        };
+    }
+
+    /// <summary>
+    /// Makes a freshly loaded document the open one: closes the previous one (and frees its
+    /// memory), then reads the page metrics.
+    /// </summary>
+    /// <param name="memoryHandle">Pinned bytes of a document opened from memory; default for a file.</param>
+    private void AdoptDocumentLocked(IntPtr newDoc, string source, string displayName, GCHandle memoryHandle, long memoryLength)
+    {
+        // Close any previously open document now that the new one succeeded.
+        CloseLocked();
+
+        _document = newDoc;
+        _filePath = source;
+        _displayName = displayName;
+        _memoryHandle = memoryHandle;
+        _memoryLength = memoryLength;
+
+        int count = PdfiumNative.FPDF_GetPageCount(_document);
+        var metrics = new List<PageMetrics>(Math.Max(0, count));
+        for (int i = 0; i < count; i++)
+        {
+            double w = 612;
+            double h = 792;
+            if (PdfiumNative.FPDF_GetPageSizeByIndex(_document, i, out double pw, out double ph) != 0 && pw > 0 && ph > 0)
+            {
+                w = pw;
+                h = ph;
+            }
+
+            string label = ReadPageLabelLocked(_document, i);
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                label = (i + 1).ToString();
+            }
+
+            metrics.Add(new PageMetrics(i, w, h, label));
+        }
+
+        _pages = metrics;
     }
 
     public void Close()
@@ -139,7 +219,16 @@ public sealed class PdfDocumentService : IDisposable
             _document = IntPtr.Zero;
         }
 
+        // Only after the document is closed: until then PDFium may still read these bytes.
+        if (_memoryHandle.IsAllocated)
+        {
+            _memoryHandle.Free();
+        }
+
+        _memoryHandle = default;
+        _memoryLength = 0;
         _filePath = string.Empty;
+        _displayName = string.Empty;
         _pages = [];
     }
 
@@ -966,10 +1055,10 @@ public sealed class PdfDocumentService : IDisposable
                 return null;
             }
 
-            long fileSize = 0;
+            long fileSize = _memoryLength;
             try
             {
-                if (File.Exists(_filePath))
+                if (!_memoryHandle.IsAllocated && File.Exists(_filePath))
                 {
                     fileSize = new FileInfo(_filePath).Length;
                 }
@@ -990,7 +1079,7 @@ public sealed class PdfDocumentService : IDisposable
 
             return new PdfDocumentProperties(
                 FilePath: _filePath,
-                FileName: Path.GetFileName(_filePath),
+                FileName: _displayName,
                 FileSizeBytes: fileSize,
                 PageCount: _pages.Count,
                 PdfVersion: version,

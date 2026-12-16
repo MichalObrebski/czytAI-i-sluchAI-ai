@@ -253,12 +253,20 @@ public partial class MainWindow : Window
             _appState.WindowHeight = RestoreBounds.Height;
         }
 
-        if (_pdfService.IsOpen)
+        RecordCurrentDocumentPosition();
+        _stateService.Save(_appState);
+    }
+
+    /// <summary>
+    /// Remembers the open document's page and zoom in the recent files. Documents opened from
+    /// the internet are not remembered: they are not on disk to reopen.
+    /// </summary>
+    private void RecordCurrentDocumentPosition()
+    {
+        if (_pdfService.IsOpen && !_pdfService.IsFromMemory)
         {
             _stateService.RecordOpenedFile(_appState, _pdfService.FilePath, _currentPageIndex, _zoom);
         }
-
-        _stateService.Save(_appState);
     }
 
     private void OpenPdfFile(string filePath)
@@ -275,18 +283,42 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Save position of currently open document before switching.
-        if (_pdfService.IsOpen)
+        OpenDocument(password => _pdfService.Open(filePath, password), Path.GetFileName(filePath));
+    }
+
+    /// <summary>
+    /// Asks for a PDF's address, downloads it into memory and opens it; nothing is written to disk.
+    /// </summary>
+    /// <param name="initialUrl">Address to fill in, e.g. a link dropped on the window.</param>
+    /// <param name="startImmediately">Starts the download without waiting for the user.</param>
+    private void OpenPdfFromUrl(string? initialUrl = null, bool startImmediately = false)
+    {
+        var dialog = new OpenUrlDialog(initialUrl, startImmediately) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Result is not { } pdf)
         {
-            _stateService.RecordOpenedFile(_appState, _pdfService.FilePath, _currentPageIndex, _zoom);
+            return;
         }
+
+        // A password retry reuses the downloaded bytes instead of downloading again.
+        OpenDocument(password => _pdfService.OpenFromMemory(pdf.Data, pdf.Url, pdf.DisplayName, password), pdf.DisplayName);
+    }
+
+    /// <summary>
+    /// Opens a document with <paramref name="open"/>, asking for a password as long as one is
+    /// needed, then shows it.
+    /// </summary>
+    /// <param name="open">Opens the document with the given password (null at first).</param>
+    private void OpenDocument(Func<string?, PdfOpenResult> open, string displayName)
+    {
+        // Save position of currently open document before switching.
+        RecordCurrentDocumentPosition();
 
         string? password = null;
         PdfOpenResult result;
 
         while (true)
         {
-            result = _pdfService.Open(filePath, password);
+            result = open(password);
             if (result.IsSuccess)
             {
                 break;
@@ -295,7 +327,7 @@ public partial class MainWindow : Window
             if (result.Status == PdfOpenStatus.PasswordRequired)
             {
                 var dlg = new PasswordDialog(
-                    Path.GetFileName(filePath),
+                    displayName,
                     password is null ? null : result.ErrorMessage)
                 {
                     Owner = this
@@ -336,7 +368,10 @@ public partial class MainWindow : Window
 
         _rotationQuarterTurns = 0;
 
-        RecentFileEntry? previous = _stateService.FindRecentFile(_appState, _pdfService.FilePath);
+        // Downloaded documents have no saved position: they always start at the first page.
+        RecentFileEntry? previous = _pdfService.IsFromMemory
+            ? null
+            : _stateService.FindRecentFile(_appState, _pdfService.FilePath);
         int restorePage = previous is not null
             ? Math.Clamp(previous.LastPageIndex, 0, Math.Max(0, _pdfService.PageCount - 1))
             : 0;
@@ -399,9 +434,9 @@ public partial class MainWindow : Window
         DocumentScrollViewer.Visibility = Visibility.Visible;
 
         SetDocumentControlsEnabled(true);
-        Title = $"{Path.GetFileName(_pdfService.FilePath)} — czytAI & słuchAI";
+        Title = $"{_pdfService.DisplayName} — czytAI & słuchAI";
 
-        _stateService.RecordOpenedFile(_appState, _pdfService.FilePath, _currentPageIndex, _zoom);
+        RecordCurrentDocumentPosition();
         _stateService.Save(_appState);
         RefreshRecentFilesUi();
 
@@ -783,7 +818,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            StatusLeftText.Text = $"{Path.GetFileName(_pdfService.FilePath)}  •  Page {_currentPageIndex + 1} of {_pdfService.PageCount}";
+            StatusLeftText.Text = $"{_pdfService.DisplayName}  •  Page {_currentPageIndex + 1} of {_pdfService.PageCount}";
         }
 
         PageMetrics current = _pdfService.Pages[Math.Clamp(_currentPageIndex, 0, _pdfService.PageCount - 1)];
@@ -1383,7 +1418,7 @@ public partial class MainWindow : Window
 
         try
         {
-            printDialog.PrintDocument(paginator, Path.GetFileName(_pdfService.FilePath));
+            printDialog.PrintDocument(paginator, _pdfService.DisplayName);
         }
         catch (Exception ex)
         {
@@ -1419,6 +1454,25 @@ public partial class MainWindow : Window
         {
             OpenPdfFile(dialog.FileName);
         }
+    }
+
+    private void OpenUrlButton_Click(object sender, RoutedEventArgs e)
+    {
+        // A link in the clipboard is filled in, so copying it from the browser is enough.
+        string? clipboardUrl = null;
+        try
+        {
+            if (Clipboard.ContainsText())
+            {
+                clipboardUrl = RemotePdfDownloader.TryParseUrl(Clipboard.GetText())?.ToString();
+            }
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // The clipboard is busy in another app; start with an empty box.
+        }
+
+        OpenPdfFromUrl(clipboardUrl);
     }
 
     private void SidebarToggleButton_Click(object sender, RoutedEventArgs e)
@@ -1935,6 +1989,10 @@ public partial class MainWindow : Window
         {
             e.Effects = DragDropEffects.Copy;
         }
+        else if (GetDroppedUrl(e.Data) is not null)
+        {
+            e.Effects = DragDropEffects.Link;
+        }
         else
         {
             e.Effects = DragDropEffects.None;
@@ -1955,6 +2013,49 @@ public partial class MainWindow : Window
                 OpenPdfFile(pdf);
             }
         }
+        else if (GetDroppedUrl(e.Data) is { } url)
+        {
+            // Opened after the drop completes, so the browser is not kept waiting on the dialog.
+            Dispatcher.BeginInvoke(() => OpenPdfFromUrl(url, startImmediately: true));
+        }
+    }
+
+    /// <summary>
+    /// The http(s) address of a link dragged from a browser; null when the data holds none.
+    /// </summary>
+    private static string? GetDroppedUrl(IDataObject data)
+    {
+        // Browsers offer a dragged link as "UniformResourceLocatorW" and as plain text.
+        foreach (string format in new[] { "UniformResourceLocatorW", DataFormats.UnicodeText, DataFormats.Text })
+        {
+            try
+            {
+                if (!data.GetDataPresent(format))
+                {
+                    continue;
+                }
+
+                string? text = data.GetData(format) switch
+                {
+                    string s => s,
+                    MemoryStream stream => System.Text.Encoding.Unicode.GetString(stream.ToArray()),
+                    _ => null,
+                };
+
+                // The URL format ends with a NUL; plain text may hold extra lines.
+                string? firstLine = text?.Split('\0', '\r', '\n').FirstOrDefault(l => l.Trim().Length > 0);
+                if (RemotePdfDownloader.TryParseUrl(firstLine) is { } url)
+                {
+                    return url.ToString();
+                }
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                // A format the source advertised but could not deliver; try the next one.
+            }
+        }
+
+        return null;
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -1963,6 +2064,13 @@ public partial class MainWindow : Window
         bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         bool alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
         bool typingInInput = Keyboard.FocusedElement is TextBox;
+
+        if (ctrl && shift && e.Key == Key.O)
+        {
+            OpenUrlButton_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
 
         if (ctrl && e.Key == Key.O)
         {

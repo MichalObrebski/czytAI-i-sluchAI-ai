@@ -166,6 +166,19 @@
                         </Viewbox>
                     </Button>
 
+                    <Button x:Name="OpenUrlButton"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            ToolTip="Open PDF from URL (Ctrl+Shift+O)"
+                            Click="OpenUrlButton_Click">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Viewbox Width="16" Height="16" Margin="0,0,6,0">
+                                <Path Data="{StaticResource IconLink}"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            </Viewbox>
+                            <TextBlock Text="URL" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
                     <Border Style="{StaticResource ToolbarSeparatorStyle}" />
 
                     <ToggleButton x:Name="SidebarToggleButton"
@@ -704,7 +717,7 @@
                                        HorizontalAlignment="Center"
                                        Foreground="{DynamicResource TextPrimaryBrush}" />
 
-                            <TextBlock Text="Open a PDF file or drag and drop one anywhere onto this window."
+                            <TextBlock Text="Open a PDF file or a link to one, or drag and drop either anywhere onto this window."
                                        Margin="0,6,0,20"
                                        FontSize="13"
                                        TextWrapping="Wrap"
@@ -716,6 +729,13 @@
                                     HorizontalAlignment="Center"
                                     MinWidth="168"
                                     Click="OpenButton_Click" />
+
+                            <Button Content="Open PDF from URL..."
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    HorizontalAlignment="Center"
+                                    MinWidth="168"
+                                    Margin="0,8,0,0"
+                                    Click="OpenUrlButton_Click" />
 
                             <!-- Recent Files Section -->
                             <StackPanel x:Name="WelcomeRecentPanel" Margin="0,24,0,0" Visibility="Collapsed">

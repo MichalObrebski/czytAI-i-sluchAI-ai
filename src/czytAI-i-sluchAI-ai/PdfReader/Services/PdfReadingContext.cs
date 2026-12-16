@@ -95,6 +95,19 @@ public sealed partial class PdfReadingContext
         }
     }
 
+    /// <summary>
+    /// Title for a document whose metadata has none: the file name without extension, also
+    /// for a document opened from a URL (whose query string must not end up in the title).
+    /// </summary>
+    private static string TitleFromSource(string source)
+    {
+        string name = RemotePdfDownloader.TryParseUrl(source) is { } url
+            ? Uri.UnescapeDataString(url.Segments.LastOrDefault()?.Trim('/') ?? string.Empty)
+            : source;
+        string title = Path.GetFileNameWithoutExtension(name);
+        return title.Length > 0 ? title : source;
+    }
+
     public void NotifyDocumentLoaded(string filePath, int pageCount, int currentPageIndex, string? title, string? author)
     {
         PdfNavigationEvent nav;
@@ -105,7 +118,7 @@ public sealed partial class PdfReadingContext
             _pageCount = Math.Max(0, pageCount);
             _currentPageIndex = _pageCount > 0 ? Math.Clamp(currentPageIndex, 0, _pageCount - 1) : 0;
             _documentTitle = string.IsNullOrWhiteSpace(title)
-                ? Path.GetFileNameWithoutExtension(_filePath)
+                ? TitleFromSource(_filePath)
                 : title.Trim();
             _documentAuthor = string.IsNullOrWhiteSpace(author) ? string.Empty : author.Trim();
 

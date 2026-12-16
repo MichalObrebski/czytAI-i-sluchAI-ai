@@ -73,6 +73,16 @@ internal static class PdfiumNative
         [MarshalAs(UnmanagedType.LPUTF8Str)] string file_path,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? password);
 
+    /// <summary>
+    /// Opens a document from memory. PDFium reads the buffer for the document's whole life
+    /// without copying it, so it must stay pinned until <see cref="FPDF_CloseDocument"/>.
+    /// </summary>
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr FPDF_LoadMemDocument64(
+        IntPtr data_buf,
+        nuint size,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? password);
+
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void FPDF_CloseDocument(IntPtr document);
 
