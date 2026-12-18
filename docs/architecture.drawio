@@ -1,0 +1,593 @@
+<mxfile host="app.diagrams.net" modified="2026-12-18T19:58:00.000Z" agent="Antigravity" version="24.7.17" pages="3">
+  <!-- =========================================================================
+       PAGE 1: SYSTEM ARCHITECTURE (HEXAGONAL / PORTS & ADAPTERS)
+       ========================================================================= -->
+  <diagram id="page-architecture" name="1. System Architecture">
+    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1880" pageHeight="1040" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title Banner -->
+        <mxCell id="p1_title" value="&lt;b style=&quot;font-size:18px&quot;&gt;czytAI &amp;amp; słuchAI — Decoupled System Architecture&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:12px;color:#475569&quot;&gt;Standalone Agent Companion App  •  External Input Environments over Localhost WebSocket IPC  •  Pluggable Music Providers &amp;amp; LLM Clients&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;fontColor=#0F172A;align=left;spacingLeft=16;" vertex="1" parent="1">
+          <mxGeometry x="30" y="15" width="1810" height="52" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== PROCESS 1: EXTERNAL PDF READER ==================== -->
+        <mxCell id="p1_pdf_proc" value="&lt;b&gt;Process 1: CzytAI.PdfReader&lt;/b&gt;  &lt;i&gt;(WinExe • WPF • net10.0-windows)&lt;/i&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=32;rounded=1;arcSize=4;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontColor=#1E3A8A;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="85" width="330" height="635" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_pdf_ui" value="&lt;b&gt;PdfReaderWindow.xaml&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;PDF toolbar, thumbnails, outline, search, print&lt;br/&gt;Lookahead selector (3p) • Agent status badge&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#60A5FA;fontColor=#0F172A;" vertex="1" parent="p1_pdf_proc">
+          <mxGeometry x="18" y="48" width="294" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_pdf_doc" value="&lt;b&gt;PdfDocumentService&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;PDFium native rendering &amp;amp; page text extraction&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#60A5FA;fontColor=#0F172A;" vertex="1" parent="p1_pdf_proc">
+          <mxGeometry x="18" y="138" width="294" height="58" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_pdf_ctx" value="&lt;b&gt;PdfReadingContext + ReadingProgressTracker&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;Active doc, page window, jump detection, seen pages&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#60A5FA;fontColor=#0F172A;" vertex="1" parent="p1_pdf_proc">
+          <mxGeometry x="18" y="214" width="294" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_pdf_env" value="&lt;b&gt;PdfReaderEnvironment&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;Emits lightweight signals • Lazy text extraction&lt;br/&gt;Supplies PDF prompt addendum (p./str., boilerplate)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontColor=#0F172A;" vertex="1" parent="p1_pdf_proc">
+          <mxGeometry x="18" y="302" width="294" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_pdf_tool" value="&lt;b&gt;ReadPdfPagesTool&lt;/b&gt; &lt;i&gt;(read_pdf_pages)&lt;/i&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;Executed locally when Agent invokes RPC tool call&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#60A5FA;fontColor=#0F172A;" vertex="1" parent="p1_pdf_proc">
+          <mxGeometry x="18" y="402" width="294" height="62" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_pdf_ipc" value="&lt;b&gt;WebSocketEnvironmentClient&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;Auto-reconnect backoff (1s → 5s)&lt;br/&gt;Sends env.hello + open doc state on connect&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontColor=#0F172A;" vertex="1" parent="p1_pdf_proc">
+          <mxGeometry x="18" y="484" width="294" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_pdf_state" value="&lt;b&gt;pdfreader_state.json&lt;/b&gt; &lt;span style=&quot;font-size:10px;color:#475569&quot;&gt;(theme, recent files, window 3p)&lt;/span&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=8;fillColor=#F8FAFC;strokeColor=#94A3B8;fontColor=#334155;fontSize=11;" vertex="1" parent="p1_pdf_proc">
+          <mxGeometry x="18" y="572" width="294" height="48" as="geometry" />
+        </mxCell>
+
+        <!-- Internal arrows inside PdfReader -->
+        <mxCell id="e_pdf_1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#3B82F6;" edge="1" parent="p1_pdf_proc" source="p1_pdf_ui" target="p1_pdf_doc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pdf_2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#3B82F6;" edge="1" parent="p1_pdf_proc" source="p1_pdf_doc" target="p1_pdf_ctx">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pdf_3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#3B82F6;" edge="1" parent="p1_pdf_proc" source="p1_pdf_ctx" target="p1_pdf_env">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pdf_4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#D97706;" edge="1" parent="p1_pdf_proc" source="p1_pdf_env" target="p1_pdf_tool">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pdf_5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#D97706;" edge="1" parent="p1_pdf_proc" source="p1_pdf_tool" target="p1_pdf_ipc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Future External Environments Placeholder -->
+        <mxCell id="p1_fut_env" value="&lt;b&gt;Future External Environments&lt;/b&gt; &lt;i&gt;(Zero Agent changes)&lt;/i&gt;&lt;br/&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#475569&quot;&gt;• Browser Extension (Chrome / Edge / Firefox)&lt;br/&gt;• EPUB / E-Book Reader App&lt;br/&gt;• Screen / OCR Watcher or Game / TTRPG Plugin&lt;br/&gt;&lt;i&gt;Any client speaking JSON-RPC over WebSocket&lt;/i&gt;&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;dashPattern=6 4;fillColor=#F8FAFC;strokeColor=#94A3B8;strokeWidth=1.5;fontColor=#334155;align=left;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="30" y="745" width="330" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- Shared UI Library Note -->
+        <mxCell id="p1_ui_shared" value="&lt;b&gt;CzytAI.Ui.Shared&lt;/b&gt; &lt;i&gt;(WPF ClassLib)&lt;/i&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#475569&quot;&gt;Shared Light / Dark / Overdrive themes, Icons.xaml,&lt;br/&gt;Styles.xaml, WindowTitleBarHelper, Logo assets&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1F5F9;strokeColor=#64748B;strokeWidth=1.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="30" y="915" width="330" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== IPC CHANNEL ==================== -->
+        <mxCell id="p1_ipc_box" value="&lt;b&gt;Localhost IPC Channel&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px&quot;&gt;ws://127.0.0.1:17420/env&lt;/span&gt;&lt;br/&gt;&lt;i style=&quot;font-size:10px&quot;&gt;JSON-RPC 2.0 • Loopback Only&lt;/i&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=54;rounded=1;arcSize=6;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=2;fontColor=#92400E;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="405" y="250" width="215" height="330" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_ipc_push" value="&lt;b&gt;Env → Agent (Push)&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;• env.hello (prompt + tools)&lt;br/&gt;• env.context_changed&lt;br/&gt;• env.context_reset&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#F59E0B;align=left;spacingLeft=10;fontColor=#0F172A;" vertex="1" parent="p1_ipc_box">
+          <mxGeometry x="14" y="70" width="187" height="105" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_ipc_pull" value="&lt;b&gt;Agent → Env (RPC Pull)&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;• env.prepare_update&lt;br/&gt;  &lt;i&gt;(lazy after debounce)&lt;/i&gt;&lt;br/&gt;• env.invoke_tool&lt;br/&gt;  &lt;i&gt;(e.g. read_pdf_pages)&lt;/i&gt;&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#F59E0B;align=left;spacingLeft=10;fontColor=#0F172A;" vertex="1" parent="p1_ipc_box">
+          <mxGeometry x="14" y="195" width="187" height="115" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== PROCESS 2: STANDALONE AGENT APP ==================== -->
+        <mxCell id="p1_agent_proc" value="&lt;b&gt;Process 2: CzytAI.AgentApp&lt;/b&gt;  &lt;i&gt;(WinExe • WPF Standalone Companion • Zero PDF/PDFium references)&lt;/i&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=32;rounded=1;arcSize=3;fillColor=#F5F3FF;strokeColor=#4F46E5;strokeWidth=2;fontColor=#312E81;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="665" y="85" width="885" height="900" as="geometry" />
+        </mxCell>
+
+        <!-- UI Shell & Composition Root -->
+        <mxCell id="p1_agent_ui" value="&lt;b&gt;AgentWindow.xaml + MainViewModel&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;Standalone narrow curator panel: Chat, Live Queue, Logs, Settings, Always-on-Top pin,&lt;br/&gt;Environment badge (&quot;Waiting...&quot; / &quot;Connected: PDF Reader&quot;), Overdrive FX&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEF2FF;strokeColor=#6366F1;strokeWidth=1.5;fontColor=#0F172A;" vertex="1" parent="p1_agent_proc">
+          <mxGeometry x="20" y="48" width="525" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_comp_root" value="&lt;b&gt;App.xaml.cs (Composition Root)&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;Startup-only DI wiring (3 swappable axes):&lt;br/&gt;LLM Backend • Music Provider • IPC Server&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E0E7FF;strokeColor=#4F46E5;strokeWidth=1.5;fontColor=#0F172A;" vertex="1" parent="p1_agent_proc">
+          <mxGeometry x="565" y="48" width="300" height="72" as="geometry" />
+        </mxCell>
+
+        <!-- Core Container -->
+        <mxCell id="p1_core" value="&lt;b&gt;CzytAI.Core&lt;/b&gt;  &lt;i&gt;(net10.0 ClassLib • Zero WPF, Zero PDF, Zero Spotify)&lt;/i&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=28;rounded=1;arcSize=4;fillColor=#ECFDF5;strokeColor=#059669;strokeWidth=2;fontColor=#065F46;fontSize=12;" vertex="1" parent="p1_agent_proc">
+          <mxGeometry x="20" y="138" width="565" height="590" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_ipc_host" value="&lt;b&gt;RemoteEnvironmentHost&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;Implements &lt;i&gt;ISoundtrackEnvironment&lt;/i&gt;&lt;br/&gt;TcpListener + WebSocket.CreateFromStream&lt;br/&gt;Latest-wins session • Emits ContextReset on drop&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontColor=#0F172A;" vertex="1" parent="p1_core">
+          <mxGeometry x="16" y="42" width="256" height="92" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_coord" value="&lt;b&gt;SoundtrackCoordinator&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;+ SoundtrackPromptBuilder&lt;br/&gt;Debounce, active-run cancellation, agent-ready&lt;br/&gt;gating, FreshStart vs Incremental dispatch&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#10B981;fontColor=#0F172A;" vertex="1" parent="p1_core">
+          <mxGeometry x="292" y="42" width="257" height="92" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_agent_cls" value="&lt;b&gt;Agent (CloudAgent / LocalAgent) + SystemPromptProvider&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;Tool loop (dynamic tools per call) • Neutral SystemPrompt.md + Env &amp;amp; Music addenda&lt;br/&gt;IChatModelClient: GeminiChatModelClient • OllamaChatModelClient • MicrosoftAIChatModelClient&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#059669;strokeWidth=1.5;fontColor=#0F172A;" vertex="1" parent="p1_core">
+          <mxGeometry x="16" y="156" width="533" height="86" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_tools" value="&lt;b&gt;Agent Tools Layer&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;&lt;b&gt;Core Music Tools:&lt;/b&gt; start_soundtrack_queue • play_track • queue_track • search_music • search_local_catalog • search_ai_catalog&lt;br/&gt;&lt;b&gt;Dynamic Env Proxy:&lt;/b&gt; RemoteAgentToolProxy (forwards env-declared tools e.g. read_pdf_pages over IPC)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#059669;fontColor=#0F172A;" vertex="1" parent="p1_core">
+          <mxGeometry x="16" y="264" width="533" height="78" as="geometry" />
+        </mxCell>
+
+        <!-- Music Domain Services Group inside Core -->
+        <mxCell id="p1_domain_hdr" value="&lt;b&gt;Music Domain Services &amp;amp; Local RAG&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontColor=#065F46;fontSize=11;" vertex="1" parent="p1_core">
+          <mxGeometry x="16" y="354" width="260" height="20" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_dom_queue" value="&lt;b&gt;SoundtrackQueue&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#475569&quot;&gt;Session mirror&lt;br/&gt;MusicTrack + SegmentLabel&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34D399;fontColor=#0F172A;" vertex="1" parent="p1_core">
+          <mxGeometry x="16" y="378" width="168" height="88" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_dom_hist" value="&lt;b&gt;RecentTrackHistory&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#475569&quot;&gt;No-repeat cooldown&lt;br/&gt;CanonicalKey + QualifiedId&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34D399;fontColor=#0F172A;" vertex="1" parent="p1_core">
+          <mxGeometry x="198" y="378" width="168" height="88" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_dom_fb" value="&lt;b&gt;PlaybackFeedbackMonitor&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#475569&quot;&gt;Early-skip / positive listen&lt;br/&gt;&lt;i&gt;Uses opt. IPlaybackStateReader&lt;/i&gt;&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34D399;fontColor=#0F172A;" vertex="1" parent="p1_core">
+          <mxGeometry x="380" y="378" width="169" height="88" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_dom_taste" value="&lt;b&gt;UserTasteProfileService&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#475569&quot;&gt;Sonic DNA + ITextSummarizer&lt;br/&gt;&lt;i&gt;Uses opt. IUserListeningHistory&lt;/i&gt;&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34D399;fontColor=#0F172A;" vertex="1" parent="p1_core">
+          <mxGeometry x="16" y="482" width="168" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_dom_ai" value="&lt;b&gt;AiMusicCatalogService&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#475569&quot;&gt;Verified AI artist/playlist pool&lt;br/&gt;&lt;i&gt;Uses IMusicCatalog + IPlaylist&lt;/i&gt;&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34D399;fontColor=#0F172A;" vertex="1" parent="p1_core">
+          <mxGeometry x="198" y="482" width="168" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_dom_rag" value="&lt;b&gt;LocalTrackCatalog (RAG)&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#475569&quot;&gt;89k audio-feature SQLite index&lt;br/&gt;Returns provider-tagged refs&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34D399;fontColor=#0F172A;" vertex="1" parent="p1_core">
+          <mxGeometry x="380" y="482" width="169" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Internal arrows inside Core -->
+        <mxCell id="e_core_1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#059669;" edge="1" parent="p1_core" source="p1_ipc_host" target="p1_coord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_core_2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#059669;" edge="1" parent="p1_core" source="p1_coord" target="p1_agent_cls">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_core_3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#059669;" edge="1" parent="p1_core" source="p1_agent_cls" target="p1_tools">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_core_4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#059669;" edge="1" parent="p1_core" source="p1_tools" target="p1_dom_hist">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Music Provider Adapter: Spotify -->
+        <mxCell id="p1_spotify" value="&lt;b&gt;CzytAI.Music.Spotify&lt;/b&gt; &lt;i&gt;(net10.0)&lt;/i&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=28;rounded=1;arcSize=4;fillColor=#F0FDF4;strokeColor=#16A34A;strokeWidth=2;fontColor=#14532D;fontSize=12;" vertex="1" parent="p1_agent_proc">
+          <mxGeometry x="605" y="138" width="260" height="432" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_sp_prov" value="&lt;b&gt;SpotifyMusicProvider&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#334155&quot;&gt;IMusicProvider • InitializeAsync&lt;br/&gt;DI extensions (Connect / Link)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4ADE80;fontColor=#0F172A;" vertex="1" parent="p1_spotify">
+          <mxGeometry x="15" y="42" width="230" height="58" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_sp_play" value="&lt;b&gt;Connect / Link Players&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#334155&quot;&gt;IMusicPlayer (Play, Queue, Clear)&lt;br/&gt;+ SpotifyDesktopApp launcher&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4ADE80;fontColor=#0F172A;" vertex="1" parent="p1_spotify">
+          <mxGeometry x="15" y="116" width="230" height="58" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_sp_cat" value="&lt;b&gt;SpotifyCatalogAdapter&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#334155&quot;&gt;IMusicCatalog • ResolveAsync&lt;br/&gt;(Fast native ID or title/artist search)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4ADE80;fontColor=#0F172A;" vertex="1" parent="p1_spotify">
+          <mxGeometry x="15" y="190" width="230" height="58" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_sp_opt" value="&lt;b&gt;Optional Capability Adapters&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#334155&quot;&gt;• SpotifyPlaybackReader&lt;br/&gt;• SpotifyHistorySource&lt;br/&gt;• SpotifyPlaylistSource&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;fontColor=#0F172A;" vertex="1" parent="p1_spotify">
+          <mxGeometry x="15" y="264" width="230" height="76" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_sp_api" value="&lt;b&gt;SpotifyWebApiClient + Auth&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#334155&quot;&gt;OAuth PKCE / Client Credentials&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4ADE80;fontColor=#0F172A;" vertex="1" parent="p1_spotify">
+          <mxGeometry x="15" y="356" width="230" height="58" as="geometry" />
+        </mxCell>
+
+        <!-- Future Music Providers -->
+        <mxCell id="p1_fut_mus" value="&lt;b&gt;Future Music Providers&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#475569&quot;&gt;• YouTube Music / Apple Music / Tidal&lt;br/&gt;• Local Audio Player (MP3/FLAC)&lt;br/&gt;&lt;i&gt;Implement required ports + any optional&lt;br/&gt;capabilities; swap 1 DI line in App.xaml.cs.&lt;br/&gt;LocalTrackCatalog resolves via title+artist.&lt;/i&gt;&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;dashPattern=6 4;fillColor=#F8FAFC;strokeColor=#94A3B8;strokeWidth=1.5;fontColor=#334155;align=left;spacingLeft=12;" vertex="1" parent="p1_agent_proc">
+          <mxGeometry x="605" y="590" width="260" height="138" as="geometry" />
+        </mxCell>
+
+        <!-- Contracts Strip inside AgentApp -->
+        <mxCell id="p1_contracts" value="&lt;b&gt;CzytAI.Contracts&lt;/b&gt;  &lt;i&gt;(net10.0 • Shared Ports, Models &amp;amp; IPC DTOs — Zero External Dependencies)&lt;/i&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=28;rounded=1;arcSize=4;fillColor=#F1F5F9;strokeColor=#334155;strokeWidth=2;fontColor=#0F172A;fontSize=12;" vertex="1" parent="p1_agent_proc">
+          <mxGeometry x="20" y="750" width="845" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_c_env" value="&lt;b&gt;Environment Ports &amp;amp; Wire DTOs&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#334155&quot;&gt;ISoundtrackEnvironment • EnvironmentSignal&lt;br/&gt;EnvironmentUpdate • JsonRpc / EnvHello DTOs&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;fontColor=#0F172A;" vertex="1" parent="p1_contracts">
+          <mxGeometry x="16" y="42" width="262" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_c_mus" value="&lt;b&gt;Music Required Ports &amp;amp; Models&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#334155&quot;&gt;IMusicProvider • IMusicPlayer • IMusicCatalog&lt;br/&gt;MusicTrack (CanonicalKey) • TrackRequest&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;fontColor=#0F172A;" vertex="1" parent="p1_contracts">
+          <mxGeometry x="292" y="42" width="262" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_c_opt" value="&lt;b&gt;Music Optional Capabilities &amp;amp; Agent&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#334155&quot;&gt;IPlaybackStateReader • IUserListeningHistorySource&lt;br/&gt;IPlaylistSource • IAgentTool • IChatModelClient&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#64748B;fontColor=#0F172A;" vertex="1" parent="p1_contracts">
+          <mxGeometry x="568" y="42" width="261" height="72" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== EXTERNAL SERVICES & STORAGE ==================== -->
+        <mxCell id="p1_ext_llm" value="&lt;b&gt;LLM Providers&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;• Google Gemini API&lt;br/&gt;• Local Ollama&lt;br/&gt;• OpenAI / Azure&lt;br/&gt;  (Microsoft.Extensions.AI)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#EA580C;strokeWidth=1.5;fontColor=#0F172A;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="1590" y="160" width="250" height="115" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_ext_sp" value="&lt;b&gt;Spotify Platform&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;• Spotify Web API v1&lt;br/&gt;• OAuth PKCE Login&lt;br/&gt;• Spotify Connect Device /&lt;br/&gt;  Desktop App / Web Player&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F0FDF4;strokeColor=#16A34A;strokeWidth=1.5;fontColor=#0F172A;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="1590" y="340" width="250" height="125" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1_ext_store" value="&lt;b&gt;Local Persistence&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px;color:#475569&quot;&gt;%LocalAppData%\czytAI-i-sluchAI-ai&lt;/span&gt;&lt;br/&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;• spotify_catalog.db (89k RAG)&lt;br/&gt;• history.db (canonical keys)&lt;br/&gt;• taste_profile.json&lt;br/&gt;• ai_catalog_cache.json&lt;br/&gt;• agent_state.json&lt;/span&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#F8FAFC;strokeColor=#64748B;strokeWidth=1.5;fontColor=#0F172A;align=left;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="1590" y="540" width="250" height="190" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== CROSS-BOUNDARY CONNECTIONS ==================== -->
+        <!-- PdfReader <-> IPC -->
+        <mxCell id="e_ipc_left" value="WebSocket" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#D97706;strokeWidth=2;startArrow=classic;endArrow=classic;fontColor=#92400E;fontSize=11;fontStyle=1;" edge="1" parent="1" source="p1_pdf_ipc" target="p1_ipc_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Future Env -> IPC -->
+        <mxCell id="e_ipc_fut" value="same protocol" style="edgeStyle=orthogonalEdgeStyle;rounded=1;dashed=1;strokeColor=#94A3B8;strokeWidth=1.5;startArrow=classic;endArrow=classic;fontColor=#64748B;fontSize=10;" edge="1" parent="1" source="p1_fut_env" target="p1_ipc_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="512" y="818" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- IPC <-> RemoteEnvironmentHost -->
+        <mxCell id="e_ipc_right" value="JSON-RPC" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#D97706;strokeWidth=2;startArrow=classic;endArrow=classic;fontColor=#92400E;fontSize=11;fontStyle=1;" edge="1" parent="1" source="p1_ipc_box" target="p1_ipc_host">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Core -> Spotify Ports -->
+        <mxCell id="e_core_sp" value="Music Ports" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#16A34A;strokeWidth=2;fontColor=#14532D;fontSize=10;fontStyle=1;" edge="1" parent="p1_agent_proc" source="p1_core" target="p1_spotify">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Core -> External LLM -->
+        <mxCell id="e_core_llm" value="HTTPS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#EA580C;strokeWidth=2;fontColor=#9A3412;fontSize=10;fontStyle=1;" edge="1" parent="1" source="p1_agent_cls" target="p1_ext_llm">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1258" y="422" />
+              <mxPoint x="1258" y="214" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Spotify -> External Spotify Platform -->
+        <mxCell id="e_sp_ext" value="HTTPS / OAuth" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#16A34A;strokeWidth=2;fontColor=#14532D;fontSize=10;fontStyle=1;" edge="1" parent="1" source="p1_spotify" target="p1_ext_sp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Core -> Local Persistence -->
+        <mxCell id="e_core_db" value="SQLite / JSON" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#64748B;strokeWidth=1.5;fontColor=#475569;fontSize=10;" edge="1" parent="1" source="p1_dom_rag" target="p1_ext_store">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1150" y="824" />
+              <mxPoint x="1570" y="824" />
+              <mxPoint x="1570" y="635" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+
+  <!-- =========================================================================
+       PAGE 2: MULTI-PROJECT DEPENDENCY GRAPH
+       ========================================================================= -->
+  <diagram id="page-projects" name="2. Project Dependencies">
+    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1480" pageHeight="860" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="p2_title" value="&lt;b style=&quot;font-size:18px&quot;&gt;Multi-Project Solution &amp;amp; Compile-Time Boundaries&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:12px;color:#475569&quot;&gt;src/czytAI-i-sluchAI-ai.slnx  •  Arrows indicate ProjectReference (compile-time dependency direction)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;fontColor=#0F172A;align=left;spacingLeft=16;" vertex="1" parent="1">
+          <mxGeometry x="30" y="20" width="1420" height="54" as="geometry" />
+        </mxCell>
+
+        <!-- Tier Labels -->
+        <mxCell id="p2_t1" value="&lt;b&gt;Executables&lt;/b&gt;&lt;br/&gt;&lt;i&gt;(WPF WinExe)&lt;/i&gt;" style="text;html=1;align=center;verticalAlign=middle;fontColor=#475569;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="30" y="130" width="110" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_t2" value="&lt;b&gt;Core, Adapters&lt;br/&gt;&amp;amp; Shared UI&lt;/b&gt;&lt;br/&gt;&lt;i&gt;(ClassLibs)&lt;/i&gt;" style="text;html=1;align=center;verticalAlign=middle;fontColor=#475569;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="30" y="345" width="110" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_t3" value="&lt;b&gt;Contracts&lt;/b&gt;&lt;br/&gt;&lt;i&gt;(Pure Ports)&lt;/i&gt;" style="text;html=1;align=center;verticalAlign=middle;fontColor=#475569;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="30" y="575" width="110" height="45" as="geometry" />
+        </mxCell>
+
+        <!-- Tier 1: Executables -->
+        <mxCell id="p2_pdf" value="&lt;b style=&quot;font-size:14px&quot;&gt;CzytAI.PdfReader&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#1E40AF&quot;&gt;WinExe • net10.0-windows (WPF)&lt;/span&gt;&lt;br/&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;• PdfReaderWindow &amp;amp; controls&lt;br/&gt;• PdfDocumentService, PdfReadingContext&lt;br/&gt;• ReadingProgressTracker, ReadPdfPagesTool&lt;br/&gt;• WebSocketEnvironmentClient&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontColor=#0F172A;align=left;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="170" y="100" width="350" height="145" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p2_agent" value="&lt;b style=&quot;font-size:14px&quot;&gt;CzytAI.AgentApp&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#3730A3&quot;&gt;WinExe • net10.0-windows (WPF)&lt;/span&gt;&lt;br/&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;• Standalone AgentWindow &amp;amp; MainViewModel&lt;br/&gt;• App.xaml.cs (Composition Root)&lt;br/&gt;• Wires LLM + Music Provider + IPC Host&lt;br/&gt;• MarkdownRenderer &amp;amp; OverdriveEffects&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F3FF;strokeColor=#4F46E5;strokeWidth=2;fontColor=#0F172A;align=left;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="710" y="100" width="360" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- Red FORBIDDEN arrow between PdfReader and AgentApp -->
+        <mxCell id="p2_forbid" value="&lt;b&gt;NO COMPILE-TIME REF&lt;/b&gt;&lt;br/&gt;&lt;i&gt;(IPC at runtime only)&lt;/i&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=1;dashed=1;dashPattern=4 4;strokeColor=#DC2626;strokeWidth=2;startArrow=none;endArrow=none;fontColor=#DC2626;fontSize=11;" edge="1" parent="1" source="p2_pdf" target="p2_agent">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Tier 2: Libraries -->
+        <mxCell id="p2_uishared" value="&lt;b style=&quot;font-size:13px&quot;&gt;CzytAI.Ui.Shared&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#475569&quot;&gt;ClassLib • net10.0-windows (WPF)&lt;/span&gt;&lt;br/&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;• Light / Dark / Overdrive themes&lt;br/&gt;• Icons.xaml, Styles.xaml&lt;br/&gt;• WindowTitleBarHelper, Assets&lt;br/&gt;• ObservableObject, AsyncRelayCommand&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1F5F9;strokeColor=#64748B;strokeWidth=2;fontColor=#0F172A;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="170" y="320" width="290" height="145" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p2_core" value="&lt;b style=&quot;font-size:13px&quot;&gt;CzytAI.Core&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#065F46&quot;&gt;ClassLib • net10.0 (Cross-Platform)&lt;/span&gt;&lt;br/&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;• Agent, Model Clients, SystemPromptProvider&lt;br/&gt;• Universal Music Tools + RemoteToolProxy&lt;br/&gt;• SoundtrackCoordinator + RemoteEnvHost&lt;br/&gt;• Music Domain + LocalTrackCatalog (RAG)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECFDF5;strokeColor=#059669;strokeWidth=2;fontColor=#0F172A;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="510" y="320" width="330" height="145" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p2_spotify" value="&lt;b style=&quot;font-size:13px&quot;&gt;CzytAI.Music.Spotify&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#14532D&quot;&gt;ClassLib • net10.0 (Cross-Platform)&lt;/span&gt;&lt;br/&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;• SpotifyMusicProvider (Connect / Link)&lt;br/&gt;• SpotifyWebApiClient &amp;amp; Authenticators&lt;br/&gt;• IMusicPlayer &amp;amp; IMusicCatalog impls&lt;br/&gt;• Optional Playback / History / Playlist impls&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F0FDF4;strokeColor=#16A34A;strokeWidth=2;fontColor=#0F172A;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="890" y="320" width="300" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- Tier 3: Contracts -->
+        <mxCell id="p2_contracts" value="&lt;b style=&quot;font-size:14px&quot;&gt;CzytAI.Contracts&lt;/b&gt;   &lt;span style=&quot;font-size:11px;color:#475569&quot;&gt;(ClassLib • net10.0 • Zero External Packages)&lt;/span&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;ISoundtrackEnvironment  •  EnvironmentSignal / EnvironmentUpdate  •  JSON-RPC Wire DTOs&lt;br/&gt;IMusicProvider  •  IMusicPlayer  •  IMusicCatalog  •  IPlaybackStateReader  •  IUserListeningHistorySource  •  IPlaylistSource  •  IAgentTool  •  IChatModelClient&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#B45309;strokeWidth=2;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="170" y="555" width="1020" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- NuGet / External Dependencies Side Panel -->
+        <mxCell id="p2_nuget" value="&lt;b&gt;Key NuGet Isolation&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;&lt;b&gt;PdfReader only:&lt;/b&gt;&lt;br/&gt;• bblanchon.PDFium.Win32&lt;br/&gt;&lt;br/&gt;&lt;b&gt;Core only:&lt;/b&gt;&lt;br/&gt;• Microsoft.Data.Sqlite&lt;br/&gt;• Microsoft.Extensions.AI.Abstractions&lt;br/&gt;&lt;br/&gt;&lt;b&gt;AgentApp / DI:&lt;/b&gt;&lt;br/&gt;• Microsoft.Extensions.DependencyInjection&lt;br/&gt;• Microsoft.Extensions.Logging&lt;br/&gt;&lt;br/&gt;&lt;b&gt;Built-in .NET 10 (no ASP.NET runtime):&lt;/b&gt;&lt;br/&gt;• TcpListener + WebSocket.CreateFromStream&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#94A3B8;strokeWidth=1.5;fontColor=#0F172A;align=left;spacingLeft=14;verticalAlign=top;spacingTop=12;" vertex="1" parent="1">
+          <mxGeometry x="1220" y="100" width="230" height="365" as="geometry" />
+        </mxCell>
+
+        <!-- Compile-Time Guarantees Box -->
+        <mxCell id="p2_guarantees" value="&lt;b&gt;Compile-Time Architectural Guarantees&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:11px;color:#334155&quot;&gt;1. &lt;b&gt;CzytAI.Core&lt;/b&gt; cannot reference WPF, PDFium, or Spotify — fully unit-testable headless library.&lt;br/&gt;2. &lt;b&gt;CzytAI.Music.Spotify&lt;/b&gt; references only &lt;b&gt;Contracts&lt;/b&gt; — adding YouTube Music / Apple Music / Local Audio means adding a sibling project.&lt;br/&gt;3. &lt;b&gt;CzytAI.PdfReader&lt;/b&gt; has zero reference to Core, Agent, or Spotify — deleting it leaves &lt;b&gt;AgentApp&lt;/b&gt; compiling and running cleanly.&lt;br/&gt;4. &lt;b&gt;CzytAI.AgentApp&lt;/b&gt; has zero reference to PdfReader or PDFium — truly standalone companion executable.&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF2F2;strokeColor=#EF4444;strokeWidth=1.5;fontColor=#7F1D1D;align=left;spacingLeft=16;" vertex="1" parent="1">
+          <mxGeometry x="170" y="685" width="1280" height="115" as="geometry" />
+        </mxCell>
+
+        <!-- ProjectReference Arrows -->
+        <mxCell id="e_p2_pdf_ui" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#475569;strokeWidth=1.5;" edge="1" parent="1" source="p2_pdf" target="p2_uishared">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_p2_pdf_c" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#B45309;strokeWidth=1.5;" edge="1" parent="1" source="p2_pdf" target="p2_contracts">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="485" y="275" />
+              <mxPoint x="485" y="520" />
+              <mxPoint x="320" y="520" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_p2_ag_ui" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#475569;strokeWidth=1.5;" edge="1" parent="1" source="p2_agent" target="p2_uishared">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="760" y="280" />
+              <mxPoint x="370" y="280" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_p2_ag_core" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#059669;strokeWidth=2;" edge="1" parent="1" source="p2_agent" target="p2_core">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="830" y="295" />
+              <mxPoint x="675" y="295" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_p2_ag_sp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#16A34A;strokeWidth=2;" edge="1" parent="1" source="p2_agent" target="p2_spotify">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="960" y="285" />
+              <mxPoint x="1040" y="285" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_p2_core_c" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#B45309;strokeWidth=2;" edge="1" parent="1" source="p2_core" target="p2_contracts">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_p2_sp_c" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#B45309;strokeWidth=2;" edge="1" parent="1" source="p2_spotify" target="p2_contracts">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+
+  <!-- =========================================================================
+       PAGE 3: RUNTIME INFORMATION FLOW (IPC SEQUENCE)
+       ========================================================================= -->
+  <diagram id="page-runtime" name="3. Runtime Flow (IPC)">
+    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1040" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="p3_title" value="&lt;b style=&quot;font-size:18px&quot;&gt;Runtime Information Flow — Standalone Agent ↔ External Environment (WebSocket JSON-RPC)&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:12px;color:#475569&quot;&gt;Covers startup handshake in any order, debounced lazy extraction, on-demand tool RPC calls, and resilient disconnect&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;fontColor=#0F172A;align=left;spacingLeft=16;" vertex="1" parent="1">
+          <mxGeometry x="30" y="15" width="1540" height="54" as="geometry" />
+        </mxCell>
+
+        <!-- Phase Background Bands -->
+        <mxCell id="p3_band1" value="&lt;b&gt;Phase 1: Handshake &amp;amp; Tool Discovery&lt;/b&gt; &lt;i&gt;(independent startup order; auto-reconnect backoff)&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#93C5FD;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontColor=#1E3A8A;fontSize=11;opacity=55;" vertex="1" parent="1">
+          <mxGeometry x="30" y="160" width="1540" height="145" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_band2" value="&lt;b&gt;Phase 2: Automatic Soundtrack Scoring&lt;/b&gt; &lt;i&gt;(lightweight push signal → debounce → lazy RPC text extraction)&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECFDF5;strokeColor=#6EE7B7;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontColor=#065F46;fontSize=11;opacity=55;" vertex="1" parent="1">
+          <mxGeometry x="30" y="325" width="1540" height="315" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_band3" value="&lt;b&gt;Phase 3: On-Demand Chat Tool Call&lt;/b&gt; &lt;i&gt;(user asks in standalone Agent panel: &quot;Summarize pages 20–21&quot;)&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#FCD34D;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontColor=#92400E;fontSize=11;opacity=55;" vertex="1" parent="1">
+          <mxGeometry x="30" y="660" width="1540" height="175" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_band4" value="&lt;b&gt;Phase 4: External App Closed / Disconnected&lt;/b&gt; &lt;i&gt;(Agent stays open &amp;amp; usable for chat)&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF2F2;strokeColor=#FCA5A5;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontColor=#991B1B;fontSize=11;opacity=55;" vertex="1" parent="1">
+          <mxGeometry x="30" y="855" width="1540" height="135" as="geometry" />
+        </mxCell>
+
+        <!-- Participant Headers -->
+        <mxCell id="p3_h1" value="&lt;b&gt;CzytAI.PdfReader&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px&quot;&gt;(External Process)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;strokeWidth=2;fontColor=#1E3A8A;" vertex="1" parent="1">
+          <mxGeometry x="80" y="90" width="210" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_h2" value="&lt;b&gt;RemoteEnvironmentHost&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px&quot;&gt;(ISoundtrackEnvironment / WS)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;strokeWidth=2;fontColor=#92400E;" vertex="1" parent="1">
+          <mxGeometry x="390" y="90" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_h3" value="&lt;b&gt;SoundtrackCoordinator&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px&quot;&gt;(Debounce &amp;amp; Orchestration)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#059669;strokeWidth=2;fontColor=#065F46;" vertex="1" parent="1">
+          <mxGeometry x="710" y="90" width="210" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_h4" value="&lt;b&gt;Agent &amp;amp; LLM&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px&quot;&gt;(SystemPrompt + Tools)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E0E7FF;strokeColor=#4F46E5;strokeWidth=2;fontColor=#312E81;" vertex="1" parent="1">
+          <mxGeometry x="1020" y="90" width="210" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_h5" value="&lt;b&gt;IMusicPlayer / Catalog&lt;/b&gt;&lt;br/&gt;&lt;span style=&quot;font-size:10px&quot;&gt;(CzytAI.Music.Spotify)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;strokeWidth=2;fontColor=#14532D;" vertex="1" parent="1">
+          <mxGeometry x="1320" y="90" width="210" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- Vertical Lifelines -->
+        <mxCell id="p3_l1" style="endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#94A3B8;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="185" y="140" as="sourcePoint" />
+            <mxPoint x="185" y="1005" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="p3_l2" style="endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#94A3B8;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="500" y="140" as="sourcePoint" />
+            <mxPoint x="500" y="1005" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="p3_l3" style="endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#94A3B8;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="815" y="140" as="sourcePoint" />
+            <mxPoint x="815" y="1005" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="p3_l4" style="endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#94A3B8;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1125" y="140" as="sourcePoint" />
+            <mxPoint x="1125" y="1005" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="p3_l5" style="endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#94A3B8;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1425" y="140" as="sourcePoint" />
+            <mxPoint x="1425" y="1005" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ===== PHASE 1 MESSAGES ===== -->
+        <mxCell id="m1" value="1. WS connect + env.hello&#xa;{ envId, promptAddendum, tools: [read_pdf_pages] }" style="endArrow=classic;strokeColor=#2563EB;strokeWidth=2;fontSize=10;fontColor=#1E3A8A;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="185" y="218" as="sourcePoint" />
+            <mxPoint x="500" y="218" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m1_note" value="Registers RemoteAgentToolProxy&lt;br/&gt;&amp;amp; updates SystemPromptProvider" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D97706;fontSize=10;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="520" y="200" width="205" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="m2" value="2. ack { agentReady: true }&#xa;(UI badge → &quot;Connected: PDF Reader&quot;)" style="endArrow=classic;dashed=1;strokeColor=#2563EB;strokeWidth=1.5;fontSize=10;fontColor=#1E3A8A;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="500" y="276" as="sourcePoint" />
+            <mxPoint x="185" y="276" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ===== PHASE 2 MESSAGES ===== -->
+        <mxCell id="m3" value="3. env.context_changed&#xa;{ sourceId, &quot;p. 5&quot;, startsNewContext, debounceMs }" style="endArrow=classic;strokeColor=#059669;strokeWidth=2;fontSize=10;fontColor=#065F46;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="185" y="382" as="sourcePoint" />
+            <mxPoint x="500" y="382" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m4" value="4. ContextChanged(signal)" style="endArrow=classic;strokeColor=#059669;strokeWidth=2;fontSize=10;fontColor=#065F46;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="500" y="395" as="sourcePoint" />
+            <mxPoint x="815" y="395" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m4_note" value="If startsNewContext: cancel runs &amp;amp; flush queue.&lt;br/&gt;Wait debounceMs (500ms jump / 1500ms turn)." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#059669;fontSize=10;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="835" y="378" width="245" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="m5" value="5. PrepareUpdateAsync(forceFreshStart: false)" style="endArrow=classic;strokeColor=#059669;strokeWidth=2;fontSize=10;fontColor=#065F46;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="815" y="450" as="sourcePoint" />
+            <mxPoint x="500" y="450" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m6" value="6. RPC env.prepare_update&#xa;{ forceFreshStart: false }" style="endArrow=classic;strokeColor=#D97706;strokeWidth=2;fontSize=10;fontColor=#92400E;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="500" y="472" as="sourcePoint" />
+            <mxPoint x="185" y="472" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m7" value="7. EnvironmentUpdate&#xa;{ kind: Incremental, &quot;p. 5-7&quot;, contentText }" style="endArrow=classic;dashed=1;strokeColor=#D97706;strokeWidth=2;fontSize=10;fontColor=#92400E;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="185" y="520" as="sourcePoint" />
+            <mxPoint x="500" y="520" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m8" value="8. SendAsync(prompt)&#xa;[Base + Env/Music addenda]" style="endArrow=classic;strokeColor=#4F46E5;strokeWidth=2;fontSize=10;fontColor=#312E81;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="815" y="555" as="sourcePoint" />
+            <mxPoint x="1125" y="555" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m9" value="9. start_soundtrack_queue / queue_track&#xa;→ PlayQueueAsync / QueueAsync" style="endArrow=classic;strokeColor=#16A34A;strokeWidth=2;fontSize=10;fontColor=#14532D;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1125" y="586" as="sourcePoint" />
+            <mxPoint x="1425" y="586" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m10" value="10. PlaybackResult → updates Queue,&#xa;RecentTrackHistory &amp; Agent Chat UI" style="endArrow=classic;dashed=1;strokeColor=#16A34A;strokeWidth=1.5;fontSize=10;fontColor=#14532D;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1425" y="622" as="sourcePoint" />
+            <mxPoint x="1125" y="622" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ===== PHASE 3 MESSAGES ===== -->
+        <mxCell id="m11" value="11. LLM invokes RemoteAgentToolProxy(&quot;read_pdf_pages&quot;, { start_page: 20, page_count: 2 })" style="endArrow=classic;strokeColor=#4F46E5;strokeWidth=2;fontSize=10;fontColor=#312E81;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1125" y="715" as="sourcePoint" />
+            <mxPoint x="500" y="715" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m12" value="12. RPC env.invoke_tool&#xa;{ name: &quot;read_pdf_pages&quot;, args }" style="endArrow=classic;strokeColor=#D97706;strokeWidth=2;fontSize=10;fontColor=#92400E;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="500" y="746" as="sourcePoint" />
+            <mxPoint x="185" y="746" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m13" value="13. Extracted text for p. 20–21&#xa;(from local PdfDocumentService)" style="endArrow=classic;dashed=1;strokeColor=#D97706;strokeWidth=2;fontSize=10;fontColor=#92400E;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="185" y="790" as="sourcePoint" />
+            <mxPoint x="500" y="790" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m14" value="14. Tool result → LLM answers user in Agent Panel" style="endArrow=classic;dashed=1;strokeColor=#4F46E5;strokeWidth=1.5;fontSize=10;fontColor=#312E81;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="500" y="812" as="sourcePoint" />
+            <mxPoint x="1125" y="812" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ===== PHASE 4 MESSAGES ===== -->
+        <mxCell id="m15" value="15. WebSocket closed (exit / crash)" style="endArrow=classic;dashed=1;strokeColor=#DC2626;strokeWidth=2;fontSize=10;fontColor=#991B1B;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="185" y="906" as="sourcePoint" />
+            <mxPoint x="500" y="906" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m16" value="16. ContextReset (unregisters tools,&#xa;UI badge → &quot;No environment&quot;)" style="endArrow=classic;strokeColor=#DC2626;strokeWidth=2;fontSize=10;fontColor=#991B1B;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="500" y="936" as="sourcePoint" />
+            <mxPoint x="815" y="936" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m17" value="17. Cancel active runs + ClearQueueAsync() (Agent stays open for manual chat)" style="endArrow=classic;strokeColor=#DC2626;strokeWidth=2;fontSize=10;fontColor=#991B1B;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="815" y="968" as="sourcePoint" />
+            <mxPoint x="1425" y="968" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
