@@ -15,8 +15,7 @@ public sealed record PdfNavigationEvent(
 /// Tracks the currently open PDF document, active page, and lookahead window size,
 /// and extracts clean page-window text for the agent without screenshots or OCR.
 /// </summary>
-public sealed partial class PdfReadingContext
-{
+public sealed partial class PdfReadingContext {
     public const int DefaultPageWindowSize = 3;
     public const int MinPageWindowSize = 1;
     public const int MaxPageWindowSize = 10;
@@ -25,7 +24,7 @@ public sealed partial class PdfReadingContext
     private const int MaxTotalChars = 8000;
 
     private readonly PdfDocumentService _pdfService;
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     private bool _isDocumentOpen;
     private string _filePath = string.Empty;
@@ -35,8 +34,7 @@ public sealed partial class PdfReadingContext
     private int _currentPageIndex;
     private int _pageWindowSize;
 
-    public PdfReadingContext(PdfDocumentService pdfService, int? initialWindowSize = null)
-    {
+    public PdfReadingContext(PdfDocumentService pdfService, int? initialWindowSize = null) {
         _pdfService = pdfService ?? throw new ArgumentNullException(nameof(pdfService));
         _pageWindowSize = Math.Clamp(initialWindowSize ?? DefaultPageWindowSize, MinPageWindowSize, MaxPageWindowSize);
     }
@@ -45,61 +43,49 @@ public sealed partial class PdfReadingContext
     public event Action? DocumentReset;
     public event Action? WindowSizeChanged;
 
-    public bool IsDocumentOpen
-    {
+    public bool IsDocumentOpen {
         get { lock (_lock) return _isDocumentOpen; }
     }
 
-    public string FilePath
-    {
+    public string FilePath {
         get { lock (_lock) return _filePath; }
     }
 
-    public string DocumentTitle
-    {
+    public string DocumentTitle {
         get { lock (_lock) return _documentTitle; }
     }
 
-    public string DocumentAuthor
-    {
+    public string DocumentAuthor {
         get { lock (_lock) return _documentAuthor; }
     }
 
-    public int PageCount
-    {
+    public int PageCount {
         get { lock (_lock) return _pageCount; }
     }
 
-    public int CurrentPageIndex
-    {
+    public int CurrentPageIndex {
         get { lock (_lock) return _currentPageIndex; }
     }
 
-    public int PageWindowSize
-    {
+    public int PageWindowSize {
         get { lock (_lock) return _pageWindowSize; }
-        set
-        {
+        set {
             int clamped = Math.Clamp(value, MinPageWindowSize, MaxPageWindowSize);
             bool changed;
-            lock (_lock)
-            {
+            lock (_lock) {
                 changed = _pageWindowSize != clamped;
                 _pageWindowSize = clamped;
             }
 
-            if (changed)
-            {
+            if (changed) {
                 WindowSizeChanged?.Invoke();
             }
         }
     }
 
-    public void NotifyDocumentLoaded(string filePath, int pageCount, int currentPageIndex, string? title, string? author)
-    {
+    public void NotifyDocumentLoaded(string filePath, int pageCount, int currentPageIndex, string? title, string? author) {
         PdfNavigationEvent nav;
-        lock (_lock)
-        {
+        lock (_lock) {
             _isDocumentOpen = !string.IsNullOrWhiteSpace(filePath) && pageCount > 0;
             _filePath = filePath ?? string.Empty;
             _pageCount = Math.Max(0, pageCount);
@@ -112,25 +98,20 @@ public sealed partial class PdfReadingContext
             nav = new PdfNavigationEvent(_filePath, _currentPageIndex, _pageCount, IsNewDocument: true);
         }
 
-        if (nav.PageCount > 0)
-        {
+        if (nav.PageCount > 0) {
             Navigated?.Invoke(nav);
         }
     }
 
-    public void NotifyPageChanged(int pageIndex, bool isExplicitJump = false)
-    {
+    public void NotifyPageChanged(int pageIndex, bool isExplicitJump = false) {
         PdfNavigationEvent? nav = null;
-        lock (_lock)
-        {
-            if (!_isDocumentOpen || _pageCount <= 0)
-            {
+        lock (_lock) {
+            if (!_isDocumentOpen || _pageCount <= 0) {
                 return;
             }
 
             int clamped = Math.Clamp(pageIndex, 0, _pageCount - 1);
-            if (clamped == _currentPageIndex)
-            {
+            if (clamped == _currentPageIndex) {
                 return;
             }
 
@@ -141,22 +122,18 @@ public sealed partial class PdfReadingContext
         Navigated?.Invoke(nav);
     }
 
-    public void NotifyDocumentSwitching()
-    {
+    public void NotifyDocumentSwitching() {
         ClearDocumentState();
         DocumentReset?.Invoke();
     }
 
-    public void NotifyDocumentClosed()
-    {
+    public void NotifyDocumentClosed() {
         ClearDocumentState();
         DocumentReset?.Invoke();
     }
 
-    private void ClearDocumentState()
-    {
-        lock (_lock)
-        {
+    private void ClearDocumentState() {
+        lock (_lock) {
             _isDocumentOpen = false;
             _filePath = string.Empty;
             _documentTitle = string.Empty;
@@ -166,14 +143,11 @@ public sealed partial class PdfReadingContext
         }
     }
 
-    public IReadOnlyList<int> GetLookaheadPageIndices(int startPageIndex, int? windowSizeOverride = null)
-    {
+    public IReadOnlyList<int> GetLookaheadPageIndices(int startPageIndex, int? windowSizeOverride = null) {
         int totalPages;
         int windowSize;
-        lock (_lock)
-        {
-            if (!_isDocumentOpen || _pageCount <= 0)
-            {
+        lock (_lock) {
+            if (!_isDocumentOpen || _pageCount <= 0) {
                 return [];
             }
 
@@ -187,8 +161,7 @@ public sealed partial class PdfReadingContext
         int end = Math.Min(totalPages - 1, start + windowSize - 1);
 
         var indices = new List<int>(end - start + 1);
-        for (int i = start; i <= end; i++)
-        {
+        for (int i = start; i <= end; i++) {
             indices.Add(i);
         }
 
@@ -198,18 +171,15 @@ public sealed partial class PdfReadingContext
     public string ExtractPagesText(
         IReadOnlyList<int> pageIndices,
         out bool hasReadableText,
-        IReadOnlySet<int>? markAsNew = null)
-    {
+        IReadOnlySet<int>? markAsNew = null) {
         string title;
         string author;
         int currentPage;
         int pageCount;
         int windowSize;
 
-        lock (_lock)
-        {
-            if (!_isDocumentOpen || _pageCount <= 0)
-            {
+        lock (_lock) {
+            if (!_isDocumentOpen || _pageCount <= 0) {
                 hasReadableText = false;
                 return "No PDF document is currently open.";
             }
@@ -223,23 +193,19 @@ public sealed partial class PdfReadingContext
 
         var sb = new StringBuilder();
         sb.AppendLine($"Document: {title}");
-        if (author.Length > 0)
-        {
+        if (author.Length > 0) {
             sb.AppendLine($"Author: {author}");
         }
         sb.AppendLine($"Current page: {currentPage + 1} / {pageCount}");
         sb.AppendLine($"Lookahead window size: {windowSize}");
 
         hasReadableText = false;
-        foreach (int idx in pageIndices)
-        {
-            if (idx < 0 || idx >= pageCount)
-            {
+        foreach (int idx in pageIndices) {
+            if (idx < 0 || idx >= pageCount) {
                 continue;
             }
 
-            if (sb.Length >= MaxTotalChars)
-            {
+            if (sb.Length >= MaxTotalChars) {
                 sb.AppendLine("\n...[Additional pages truncated for length]");
                 break;
             }
@@ -251,23 +217,19 @@ public sealed partial class PdfReadingContext
             sb.AppendLine();
             sb.AppendLine($"--- Page {idx + 1}{marker} ---");
 
-            if (cleaned.Length == 0)
-            {
+            if (cleaned.Length == 0) {
                 sb.AppendLine("[No selectable text on this page]");
                 continue;
             }
 
             hasReadableText = true;
-            if (cleaned.Length > MaxCharsPerPage)
-            {
+            if (cleaned.Length > MaxCharsPerPage) {
                 cleaned = cleaned[..MaxCharsPerPage] + "\n...[Page truncated]";
             }
 
             int remaining = MaxTotalChars - sb.Length;
-            if (cleaned.Length > remaining)
-            {
-                if (remaining > 40)
-                {
+            if (cleaned.Length > remaining) {
+                if (remaining > 40) {
                     sb.AppendLine(cleaned[..remaining] + "\n...[Truncated]");
                 }
                 break;
@@ -279,10 +241,8 @@ public sealed partial class PdfReadingContext
         return sb.ToString().TrimEnd();
     }
 
-    private static string CleanPageText(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
+    private static string CleanPageText(string raw) {
+        if (string.IsNullOrWhiteSpace(raw)) {
             return string.Empty;
         }
 

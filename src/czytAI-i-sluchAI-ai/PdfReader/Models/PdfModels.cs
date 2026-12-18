@@ -2,8 +2,7 @@ using System.Windows;
 
 namespace czytAI_i_sluchAI_ai.PdfReader.Models;
 
-public enum PdfOpenStatus
-{
+public enum PdfOpenStatus {
     Success,
     PasswordRequired,
     InvalidFormat,
@@ -12,8 +11,7 @@ public enum PdfOpenStatus
     UnknownError
 }
 
-public sealed record PdfOpenResult(PdfOpenStatus Status, string? ErrorMessage = null)
-{
+public sealed record PdfOpenResult(PdfOpenStatus Status, string? ErrorMessage = null) {
     public bool IsSuccess => Status == PdfOpenStatus.Success;
 }
 
@@ -21,17 +19,14 @@ public sealed record PageMetrics(
     int PageIndex,
     double WidthPoints,
     double HeightPoints,
-    string Label)
-{
-    public double GetDisplayWidth(double zoom, int rotationQuarterTurns)
-    {
+    string Label) {
+    public double GetDisplayWidth(double zoom, int rotationQuarterTurns) {
         bool swapped = (rotationQuarterTurns & 1) == 1;
         double pts = swapped ? HeightPoints : WidthPoints;
         return pts * (96.0 / 72.0) * zoom;
     }
 
-    public double GetDisplayHeight(double zoom, int rotationQuarterTurns)
-    {
+    public double GetDisplayHeight(double zoom, int rotationQuarterTurns) {
         bool swapped = (rotationQuarterTurns & 1) == 1;
         double pts = swapped ? WidthPoints : HeightPoints;
         return pts * (96.0 / 72.0) * zoom;
@@ -41,13 +36,10 @@ public sealed record PageMetrics(
 /// <summary>
 /// Normalized [0..1] rectangle in top-left display space for an unrotated (user rotation = 0) page.
 /// </summary>
-public readonly record struct NormalizedRect(double X, double Y, double Width, double Height)
-{
-    public Rect ToDisplayRect(double displayWidth, double displayHeight, int rotationQuarterTurns)
-    {
+public readonly record struct NormalizedRect(double X, double Y, double Width, double Height) {
+    public Rect ToDisplayRect(double displayWidth, double displayHeight, int rotationQuarterTurns) {
         int rot = ((rotationQuarterTurns % 4) + 4) % 4;
-        (double nx, double ny, double nw, double nh) = rot switch
-        {
+        (double nx, double ny, double nw, double nh) = rot switch {
             1 => (1.0 - Y - Height, X, Height, Width),
             2 => (1.0 - X - Width, 1.0 - Y - Height, Width, Height),
             3 => (Y, 1.0 - X - Width, Height, Width),
@@ -62,8 +54,7 @@ public readonly record struct NormalizedRect(double X, double Y, double Width, d
     }
 }
 
-public sealed class PdfBookmarkItem
-{
+public sealed class PdfBookmarkItem {
     public string Title { get; init; } = string.Empty;
     public int? TargetPageIndex { get; init; }
     public string? ExternalUri { get; init; }
@@ -80,8 +71,7 @@ public sealed record PdfSearchMatch(
 
 public sealed record PdfLinkInfo(
     int? TargetPageIndex,
-    string? Uri)
-{
+    string? Uri) {
     public bool IsInternal => TargetPageIndex.HasValue;
     public bool IsExternal => !string.IsNullOrWhiteSpace(Uri);
 

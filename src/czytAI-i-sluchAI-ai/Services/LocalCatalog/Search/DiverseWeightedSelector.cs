@@ -7,8 +7,7 @@ namespace czytAI_i_sluchAI_ai.Services.LocalCatalog.Search;
 /// samples the shortlist from it with weights that decay from the top, so consecutive pages
 /// of the same book get fresh, equally fitting shortlists. The result is sorted best first.
 /// </summary>
-public sealed class DiverseWeightedSelector : ITrackSelector
-{
+public sealed class DiverseWeightedSelector : ITrackSelector {
     /// <summary>Pool size for normal personalization: this many tracks per requested track, but at least the minimum.</summary>
     private const int PoolSizePerResult = 6;
     private const int MinPoolSize = 48;
@@ -30,13 +29,11 @@ public sealed class DiverseWeightedSelector : ITrackSelector
     private readonly Random _random;
 
     /// <param name="random">Source of randomness; pass a seeded one for repeatable results.</param>
-    public DiverseWeightedSelector(Random? random = null)
-    {
+    public DiverseWeightedSelector(Random? random = null) {
         _random = random ?? Random.Shared;
     }
 
-    public IReadOnlyList<LocalTrack> Select(IReadOnlyList<ScoredTrack> ranked, LocalCatalogQuery query)
-    {
+    public IReadOnlyList<LocalTrack> Select(IReadOnlyList<ScoredTrack> ranked, LocalCatalogQuery query) {
         int limit = query.EffectiveLimit;
         bool strong = query.IsStrongPersonalization;
 
@@ -46,24 +43,20 @@ public sealed class DiverseWeightedSelector : ITrackSelector
         var diversePool = new List<ScoredTrack>(poolSize);
         var seenArtists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var item in ranked)
-        {
+        foreach (var item in ranked) {
             string primaryArtist = SpotifyTrack.PrimaryArtistOf(item.Track.Artists);
-            if (primaryArtist.Length > 0 && !seenArtists.Add(primaryArtist))
-            {
+            if (primaryArtist.Length > 0 && !seenArtists.Add(primaryArtist)) {
                 continue;
             }
 
             diversePool.Add(item);
-            if (diversePool.Count >= poolSize)
-            {
+            if (diversePool.Count >= poolSize) {
                 break;
             }
         }
 
-        if (diversePool.Count <= limit)
-        {
-            return diversePool.Select(x => x.Track).ToList();
+        if (diversePool.Count <= limit) {
+            return [.. diversePool.Select(x => x.Track)];
         }
 
         double decay = strong
@@ -72,31 +65,25 @@ public sealed class DiverseWeightedSelector : ITrackSelector
         return WeightedSampleWithoutReplacement(diversePool, limit, decay);
     }
 
-    private List<LocalTrack> WeightedSampleWithoutReplacement(List<ScoredTrack> pool, int count, double decay)
-    {
+    private List<LocalTrack> WeightedSampleWithoutReplacement(List<ScoredTrack> pool, int count, double decay) {
         var remaining = new List<(ScoredTrack Item, double Weight)>(pool.Count);
-        for (int i = 0; i < pool.Count; i++)
-        {
+        for (int i = 0; i < pool.Count; i++) {
             remaining.Add((pool[i], Math.Exp(-i / decay)));
         }
 
         var picked = new List<ScoredTrack>(count);
-        for (int n = 0; n < count && remaining.Count > 0; n++)
-        {
+        for (int n = 0; n < count && remaining.Count > 0; n++) {
             double totalWeight = 0;
-            for (int i = 0; i < remaining.Count; i++)
-            {
+            for (int i = 0; i < remaining.Count; i++) {
                 totalWeight += remaining[i].Weight;
             }
 
             double roll = _random.NextDouble() * totalWeight;
             int selectedIndex = remaining.Count - 1;
             double cumulative = 0;
-            for (int i = 0; i < remaining.Count; i++)
-            {
+            for (int i = 0; i < remaining.Count; i++) {
                 cumulative += remaining[i].Weight;
-                if (roll <= cumulative)
-                {
+                if (roll <= cumulative) {
                     selectedIndex = i;
                     break;
                 }
@@ -106,9 +93,8 @@ public sealed class DiverseWeightedSelector : ITrackSelector
             remaining.RemoveAt(selectedIndex);
         }
 
-        return picked
+        return [.. picked
             .OrderBy(x => x.Score)
-            .Select(x => x.Track)
-            .ToList();
+            .Select(x => x.Track)];
     }
 }

@@ -4,11 +4,9 @@ namespace czytAI_i_sluchAI_ai.Agents.ModelClients;
 /// Thrown by a model client when the model cannot answer for now (rate limit, outage, or a
 /// model the API does not offer), so the caller may try another model instead.
 /// </summary>
-public sealed class ModelUnavailableException : Exception
-{
+public sealed class ModelUnavailableException : Exception {
     public ModelUnavailableException(string message, TimeSpan retryAfter)
-        : base(message)
-    {
+        : base(message) {
         RetryAfter = retryAfter;
     }
 

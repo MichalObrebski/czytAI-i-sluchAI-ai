@@ -10,10 +10,8 @@ namespace czytAI_i_sluchAI_ai.MVVM.ViewModels;
 /// State and actions for the AI soundtrack panel: structured chat messages, separate technical
 /// logs, prompt input, live queue mirror, lookahead window size, and serialized agent calls.
 /// </summary>
-public sealed class MainViewModel : ObservableObject
-{
-    public sealed record AiStyleOption(AiMusicStyle Value, string Label)
-    {
+public sealed class MainViewModel : ObservableObject {
+    public sealed record AiStyleOption(AiMusicStyle Value, string Label) {
         public override string ToString() => Label;
     }
 
@@ -26,17 +24,10 @@ public sealed class MainViewModel : ObservableObject
     private readonly Func<CancellationToken, Task<Agent>> _agentFactory;
     private readonly PlaybackFeedbackMonitor? _feedbackMonitor;
     private readonly SemaphoreSlim _agentGate = new(1, 1);
-    private readonly object _chatLock = new();
+    private readonly Lock _chatLock = new();
     private readonly List<ChatMessage> _chatMessages = [];
 
     private Agent? _agent;
-    private string _promptText = string.Empty;
-    private string _statusText = "Starting...";
-    private bool _isSettingsOpen;
-    private bool _isQueueExpanded = true;
-    private bool _isBusy;
-    private bool _isResyncingTaste;
-    private bool _isRefreshingAiPool;
 
     public MainViewModel(
         ConversationLog log,
@@ -46,8 +37,7 @@ public sealed class MainViewModel : ObservableObject
         UserTasteProfileService tasteProfile,
         AiMusicCatalogService aiCatalog,
         Func<CancellationToken, Task<Agent>> agentFactory,
-        PlaybackFeedbackMonitor? feedbackMonitor = null)
-    {
+        PlaybackFeedbackMonitor? feedbackMonitor = null) {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _readingContext = readingContext ?? throw new ArgumentNullException(nameof(readingContext));
@@ -60,28 +50,24 @@ public sealed class MainViewModel : ObservableObject
         // WPF marshals simple PropertyChanged notifications to the UI thread, so updating
         // immutable snapshots from background threads stays safe.
         _log.Changed += () => OnPropertyChanged(nameof(LogsText));
-        _queue.Changed += () =>
-        {
+        _queue.Changed += () => {
             OnPropertyChanged(nameof(QueueItems));
             OnPropertyChanged(nameof(HasQueueItems));
             OnPropertyChanged(nameof(QueueCount));
         };
-        _readingContext.WindowSizeChanged += () =>
-        {
+        _readingContext.WindowSizeChanged += () => {
             OnPropertyChanged(nameof(PageWindowSize));
             OnPropertyChanged(nameof(WindowChipText));
         };
         _coordinator.AutoSyncChanged += () => OnPropertyChanged(nameof(IsAutoSyncEnabled));
-        _tasteProfile.StrengthChanged += () =>
-        {
+        _tasteProfile.StrengthChanged += () => {
             OnPropertyChanged(nameof(PersonalizationStrength));
             OnPropertyChanged(nameof(TasteChipText));
             OnPropertyChanged(nameof(IsTasteActive));
         };
         _tasteProfile.InstrumentalOnlyChanged += () => OnPropertyChanged(nameof(IsInstrumentalOnly));
         _tasteProfile.ProfileUpdated += () => OnPropertyChanged(nameof(TasteSyncStatus));
-        _aiCatalog.StateChanged += () =>
-        {
+        _aiCatalog.StateChanged += () => {
             OnPropertyChanged(nameof(IsAiModeEnabled));
             OnPropertyChanged(nameof(SelectedAiStyle));
             OnPropertyChanged(nameof(AiPlaylistUrls));
@@ -97,8 +83,7 @@ public sealed class MainViewModel : ObservableObject
 
         SendPromptCommand = new AsyncRelayCommand(SendTypedPromptAsync, () => IsReady);
         ScoreCurrentWindowCommand = new AsyncRelayCommand(
-            () =>
-            {
+            () => {
                 _coordinator.TriggerManualScoreCurrentWindow();
                 return Task.CompletedTask;
             },
@@ -131,29 +116,21 @@ public sealed class MainViewModel : ObservableObject
     ];
 
     public IReadOnlyList<AiStyleOption> AvailableAiStyles { get; } =
-        Enum.GetValues<AiMusicStyle>()
-            .Select(style => new AiStyleOption(style, AiMusicCatalogService.GetStyleDisplayName(style)))
-            .ToArray();
+        [.. Enum.GetValues<AiMusicStyle>().Select(style => new AiStyleOption(style, AiMusicCatalogService.GetStyleDisplayName(style)))];
 
     public string LogsText => _log.Text;
 
-    public IReadOnlyList<ChatMessage> ChatMessages
-    {
-        get
-        {
-            lock (_chatLock)
-            {
+    public IReadOnlyList<ChatMessage> ChatMessages {
+        get {
+            lock (_chatLock) {
                 return [.. _chatMessages];
             }
         }
     }
 
-    public bool HasChatMessages
-    {
-        get
-        {
-            lock (_chatLock)
-            {
+    public bool HasChatMessages {
+        get {
+            lock (_chatLock) {
                 return _chatMessages.Count > 0;
             }
         }
@@ -165,82 +142,65 @@ public sealed class MainViewModel : ObservableObject
 
     public int QueueCount => QueueItems.Count;
 
-    public bool IsSettingsOpen
-    {
-        get => _isSettingsOpen;
-        set => SetProperty(ref _isSettingsOpen, value);
+    public bool IsSettingsOpen {
+        get;
+        set => SetProperty(ref field, value);
     }
 
-    public bool IsQueueExpanded
-    {
-        get => _isQueueExpanded;
-        set => SetProperty(ref _isQueueExpanded, value);
+    public bool IsQueueExpanded {
+        get;
+        set => SetProperty(ref field, value);
+    } = true;
+
+    public bool IsBusy {
+        get;
+        private set => SetProperty(ref field, value);
     }
 
-    public bool IsBusy
-    {
-        get => _isBusy;
-        private set => SetProperty(ref _isBusy, value);
-    }
-
-    public bool IsResyncingTaste
-    {
-        get => _isResyncingTaste;
-        private set
-        {
-            if (SetProperty(ref _isResyncingTaste, value))
-            {
+    public bool IsResyncingTaste {
+        get;
+        private set {
+            if (SetProperty(ref field, value)) {
                 AsyncRelayCommand.RaiseCanExecuteChanged();
             }
         }
     }
 
-    public bool IsRefreshingAiPool
-    {
-        get => _isRefreshingAiPool;
-        private set
-        {
-            if (SetProperty(ref _isRefreshingAiPool, value))
-            {
+    public bool IsRefreshingAiPool {
+        get;
+        private set {
+            if (SetProperty(ref field, value)) {
                 AsyncRelayCommand.RaiseCanExecuteChanged();
             }
         }
     }
 
-    public string PromptText
-    {
-        get => _promptText;
-        set => SetProperty(ref _promptText, value);
-    }
+    public string PromptText {
+        get;
+        set => SetProperty(ref field, value);
+    } = string.Empty;
 
-    public string StatusText
-    {
-        get => _statusText;
-        private set => SetProperty(ref _statusText, value);
-    }
+    public string StatusText {
+        get;
+        private set => SetProperty(ref field, value);
+    } = "Starting...";
 
     public bool IsReady => _agent is not null;
 
-    public bool IsAutoSyncEnabled
-    {
+    public bool IsAutoSyncEnabled {
         get => _coordinator.IsAutoSyncEnabled;
-        set
-        {
-            if (_coordinator.IsAutoSyncEnabled != value)
-            {
+        set {
+            if (_coordinator.IsAutoSyncEnabled != value) {
                 _coordinator.IsAutoSyncEnabled = value;
                 OnPropertyChanged();
             }
         }
     }
 
-    public int PageWindowSize
-    {
+    public int PageWindowSize {
         get => _readingContext.PageWindowSize;
-        set
-        {
-            if (_readingContext.PageWindowSize != value)
-            {
+        set {
+            if (_readingContext.PageWindowSize != value) {
                 _readingContext.PageWindowSize = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(WindowChipText));
@@ -248,13 +208,10 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public PersonalizationStrength PersonalizationStrength
-    {
+    public PersonalizationStrength PersonalizationStrength {
         get => _tasteProfile.Strength;
-        set
-        {
-            if (_tasteProfile.Strength != value)
-            {
+        set {
+            if (_tasteProfile.Strength != value) {
                 _tasteProfile.Strength = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(TasteChipText));
@@ -264,13 +221,10 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public bool IsInstrumentalOnly
-    {
+    public bool IsInstrumentalOnly {
         get => _tasteProfile.InstrumentalOnly;
-        set
-        {
-            if (_tasteProfile.InstrumentalOnly != value)
-            {
+        set {
+            if (_tasteProfile.InstrumentalOnly != value) {
                 _tasteProfile.InstrumentalOnly = value;
                 OnPropertyChanged();
                 _log.AppendLine($"System: Instrumental-only mode {(value ? "enabled" : "disabled")}.");
@@ -286,40 +240,31 @@ public sealed class MainViewModel : ObservableObject
 
     public string TasteSyncStatus => _tasteProfile.GetSyncStatusSummary();
 
-    public bool IsAiModeEnabled
-    {
+    public bool IsAiModeEnabled {
         get => _aiCatalog.IsEnabled;
-        set
-        {
-            if (_aiCatalog.IsEnabled != value)
-            {
+        set {
+            if (_aiCatalog.IsEnabled != value) {
                 _aiCatalog.IsEnabled = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(AiModeChipText));
                 _log.AppendLine($"System: Overdrive mode (AI-mode) {(value ? "enabled" : "disabled")} ({SelectedAiStyle.Label}).");
-                if (value && IsReady)
-                {
+                if (value && IsReady) {
                     _ = WarmAiCatalogAsync();
                 }
             }
         }
     }
 
-    public void TriggerRescoreIfDocumentOpen()
-    {
-        if (IsReady && _readingContext.IsDocumentOpen)
-        {
+    public void TriggerRescoreIfDocumentOpen() {
+        if (IsReady && _readingContext.IsDocumentOpen) {
             _coordinator.TriggerManualScoreCurrentWindow();
         }
     }
 
-    public AiStyleOption SelectedAiStyle
-    {
+    public AiStyleOption SelectedAiStyle {
         get => AvailableAiStyles.FirstOrDefault(o => o.Value == _aiCatalog.SelectedStyle) ?? AvailableAiStyles[0];
-        set
-        {
-            if (value is not null && _aiCatalog.SelectedStyle != value.Value)
-            {
+        set {
+            if (value is not null && _aiCatalog.SelectedStyle != value.Value) {
                 _aiCatalog.SelectedStyle = value.Value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(AiModeChipText));
@@ -328,18 +273,14 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public void SetAiStyle(AiMusicStyle style)
-    {
+    public void SetAiStyle(AiMusicStyle style) {
         _aiCatalog.SelectedStyle = style;
     }
 
-    public string AiPlaylistUrls
-    {
+    public string AiPlaylistUrls {
         get => _aiCatalog.CustomPlaylistsRaw;
-        set
-        {
-            if (!string.Equals(_aiCatalog.CustomPlaylistsRaw, value?.Trim() ?? string.Empty, StringComparison.Ordinal))
-            {
+        set {
+            if (!string.Equals(_aiCatalog.CustomPlaylistsRaw, value?.Trim() ?? string.Empty, StringComparison.Ordinal)) {
                 _aiCatalog.CustomPlaylistsRaw = value ?? string.Empty;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(AiPoolStatus));
@@ -351,10 +292,8 @@ public sealed class MainViewModel : ObservableObject
 
     public string AiPoolStatus => _aiCatalog.GetPoolStatusSummary();
 
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
+    public async Task InitializeAsync(CancellationToken cancellationToken = default) {
+        try {
             StatusText = "Starting agent...";
             _log.AppendLine("System: Starting the agent.");
             var agent = await _agentFactory(cancellationToken);
@@ -371,35 +310,29 @@ public sealed class MainViewModel : ObservableObject
 
             _coordinator.OnAgentReady();
 
-            if (_aiCatalog.IsEnabled)
-            {
+            if (_aiCatalog.IsEnabled) {
                 _ = WarmAiCatalogAsync();
             }
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             StatusText = "Init failed";
             ShowSystemError($"Could not initialize the agent. {ex.Message}");
         }
     }
 
-    public void ShowSystemError(string message)
-    {
+    public void ShowSystemError(string message) {
         _log.AppendLine($"System Error: {message}");
         _log.AppendLine();
         AppendChatMessage(ChatMessageRole.Error, message);
     }
 
-    public void Shutdown()
-    {
+    public void Shutdown() {
         _feedbackMonitor?.Stop();
         _coordinator.Shutdown();
     }
 
-    private void AppendChatMessage(ChatMessageRole role, string content, string? subtitle = null)
-    {
-        lock (_chatLock)
-        {
+    private void AppendChatMessage(ChatMessageRole role, string content, string? subtitle = null) {
+        lock (_chatLock) {
             _chatMessages.Add(new ChatMessage(role, content, DateTime.Now, subtitle));
         }
 
@@ -408,24 +341,20 @@ public sealed class MainViewModel : ObservableObject
         ChatMessageAdded?.Invoke();
     }
 
-    private Task SendTypedPromptAsync()
-    {
+    private Task SendTypedPromptAsync() {
         var prompt = PromptText;
         PromptText = string.Empty;
         return SendManualPromptAsync(prompt);
     }
 
-    private async Task SendManualPromptAsync(string prompt)
-    {
+    private async Task SendManualPromptAsync(string prompt) {
         prompt = prompt.Trim();
-        if (prompt.Length == 0 || _agent is null)
-        {
+        if (prompt.Length == 0 || _agent is null) {
             return;
         }
 
         await _agentGate.WaitAsync();
-        try
-        {
+        try {
             IsBusy = true;
             StatusText = "Thinking...";
             _log.AppendLine($"You: {prompt}");
@@ -435,13 +364,11 @@ public sealed class MainViewModel : ObservableObject
             _log.AppendLine($"Curator: {answer}");
             AppendChatMessage(ChatMessageRole.Assistant, answer, subtitle: "Curator");
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _log.AppendLine($"Error: {ex.Message}");
             AppendChatMessage(ChatMessageRole.Error, ex.Message);
         }
-        finally
-        {
+        finally {
             _log.AppendLine();
             IsBusy = false;
             StatusText = "Ready";
@@ -449,8 +376,7 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private Task ClearTasteFeedbackAsync()
-    {
+    private Task ClearTasteFeedbackAsync() {
         _feedbackMonitor?.ResetTracking();
         var (skipped, artists) = _tasteProfile.ClearSessionFeedback();
 
@@ -463,15 +389,12 @@ public sealed class MainViewModel : ObservableObject
         return Task.CompletedTask;
     }
 
-    private async Task ResyncSpotifyTasteAsync()
-    {
-        if (IsResyncingTaste)
-        {
+    private async Task ResyncSpotifyTasteAsync() {
+        if (IsResyncingTaste) {
             return;
         }
 
-        try
-        {
+        try {
             IsResyncingTaste = true;
             IsBusy = true;
             StatusText = "Syncing Spotify taste...";
@@ -485,13 +408,11 @@ public sealed class MainViewModel : ObservableObject
             _log.AppendLine($"System: {notice}");
             AppendChatMessage(ChatMessageRole.System, notice);
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _log.AppendLine($"System Error: Spotify taste re-sync failed. {ex.Message}");
             AppendChatMessage(ChatMessageRole.Error, $"Spotify taste re-sync failed. {ex.Message}");
         }
-        finally
-        {
+        finally {
             IsResyncingTaste = false;
             IsBusy = false;
             StatusText = IsReady ? "Ready" : StatusText;
@@ -499,28 +420,22 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private async Task WarmAiCatalogAsync()
-    {
-        try
-        {
+    private async Task WarmAiCatalogAsync() {
+        try {
             await _aiCatalog.EnsurePoolLoadedAsync(CancellationToken.None);
             OnPropertyChanged(nameof(AiPoolStatus));
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _log.AppendLine($"System Warning: Failed to warm AI music catalog. {ex.Message}");
         }
     }
 
-    private async Task RefreshAiCatalogAsync()
-    {
-        if (IsRefreshingAiPool)
-        {
+    private async Task RefreshAiCatalogAsync() {
+        if (IsRefreshingAiPool) {
             return;
         }
 
-        try
-        {
+        try {
             IsRefreshingAiPool = true;
             IsBusy = true;
             StatusText = "Refreshing AI pool...";
@@ -535,13 +450,11 @@ public sealed class MainViewModel : ObservableObject
             _log.AppendLine($"System: {notice}");
             AppendChatMessage(ChatMessageRole.System, notice);
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _log.AppendLine($"System Error: AI catalog refresh failed. {ex.Message}");
             AppendChatMessage(ChatMessageRole.Error, $"AI catalog refresh failed. {ex.Message}");
         }
-        finally
-        {
+        finally {
             IsRefreshingAiPool = false;
             IsBusy = false;
             StatusText = IsReady ? "Ready" : StatusText;
@@ -553,16 +466,13 @@ public sealed class MainViewModel : ObservableObject
         string statusLabel,
         string bubbleSubtitle,
         string prompt,
-        CancellationToken cancellationToken)
-    {
-        if (_agent is null)
-        {
+        CancellationToken cancellationToken) {
+        if (_agent is null) {
             return;
         }
 
         await _agentGate.WaitAsync(cancellationToken);
-        try
-        {
+        try {
             cancellationToken.ThrowIfCancellationRequested();
             IsBusy = true;
             StatusText = statusLabel;
@@ -573,18 +483,15 @@ public sealed class MainViewModel : ObservableObject
             _log.AppendLine();
             AppendChatMessage(ChatMessageRole.Assistant, answer, subtitle: bubbleSubtitle);
         }
-        catch (OperationCanceledException)
-        {
+        catch (OperationCanceledException) {
             // Superseded by a newer navigation, PDF switch, or shutdown.
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _log.AppendLine($"Auto-sync Error: {ex.Message}");
             _log.AppendLine();
             AppendChatMessage(ChatMessageRole.Error, ex.Message, subtitle: "Auto-sync error");
         }
-        finally
-        {
+        finally {
             IsBusy = false;
             StatusText = "Ready";
             _agentGate.Release();

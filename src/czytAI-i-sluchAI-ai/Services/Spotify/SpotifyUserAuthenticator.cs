@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -22,8 +23,7 @@ namespace czytAI_i_sluchAI_ai.Services.Spotify;
 /// app in development mode only for users added in the dashboard's User Management.
 /// The redirect URI must be registered in the app's settings in the Spotify dashboard.
 /// </remarks>
-public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
-{
+public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider {
     public const string DefaultRedirectUri = "http://127.0.0.1:5000/callback";
     private const string AuthorizeEndpoint = "https://accounts.spotify.com/authorize";
     private const string TokenEndpoint = "https://accounts.spotify.com/api/token";
@@ -49,11 +49,9 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
         string clientId,
         string? redirectUri = null,
         string? tokenCachePath = null,
-        ILogger<SpotifyUserAuthenticator>? logger = null)
-    {
+        ILogger<SpotifyUserAuthenticator>? logger = null) {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-        if (string.IsNullOrWhiteSpace(clientId))
-        {
+        if (string.IsNullOrWhiteSpace(clientId)) {
             throw new ArgumentException("Spotify client ID is required.", nameof(clientId));
         }
 
@@ -66,23 +64,18 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
         _logger = logger ?? NullLogger<SpotifyUserAuthenticator>.Instance;
     }
 
-    public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default, bool forceRefresh = false)
-    {
+    public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default, bool forceRefresh = false) {
         await _tokenLock.WaitAsync(cancellationToken);
-        try
-        {
+        try {
             _cachedToken ??= LoadCachedToken();
 
-            if (!forceRefresh && IsAccessTokenValid(_cachedToken))
-            {
+            if (!forceRefresh && IsAccessTokenValid(_cachedToken)) {
                 return _cachedToken!.AccessToken;
             }
 
-            if (_cachedToken is not null && !string.IsNullOrWhiteSpace(_cachedToken.RefreshToken))
-            {
+            if (_cachedToken is not null && !string.IsNullOrWhiteSpace(_cachedToken.RefreshToken)) {
                 var refreshed = await TryRefreshTokenAsync(_cachedToken.RefreshToken, cancellationToken);
-                if (refreshed is not null)
-                {
+                if (refreshed is not null) {
                     _cachedToken = refreshed;
                     SaveCachedToken(refreshed);
                     return refreshed.AccessToken;
@@ -97,14 +90,12 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
             SaveCachedToken(interactiveToken);
             return interactiveToken.AccessToken;
         }
-        finally
-        {
+        finally {
             _tokenLock.Release();
         }
     }
 
-    private bool IsAccessTokenValid(CachedToken? token)
-    {
+    private bool IsAccessTokenValid(CachedToken? token) {
         return token is not null
             && string.Equals(token.ClientId, _clientId, StringComparison.Ordinal)
             && string.Equals(token.Scope, RequiredScopes, StringComparison.Ordinal)
@@ -112,12 +103,9 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
             && token.ExpiresAtUtc > DateTimeOffset.UtcNow.Add(ExpirySafetyMargin);
     }
 
-    private async Task<CachedToken?> TryRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
-        {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
+    private async Task<CachedToken?> TryRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken) {
+        using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint) {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string> {
                 ["grant_type"] = "refresh_token",
                 ["refresh_token"] = refreshToken,
                 ["client_id"] = _clientId,
@@ -127,8 +115,7 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
-        if (!response.IsSuccessStatusCode)
-        {
+        if (!response.IsSuccessStatusCode) {
             _logger.LogWarning(
                 "Spotify: cached refresh token was rejected ({StatusCode}); re-authenticating.",
                 (int)response.StatusCode);
@@ -138,8 +125,7 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
         return ParseTokenResponse(body, fallbackRefreshToken: refreshToken);
     }
 
-    private async Task<CachedToken> AuthorizeInteractivelyAsync(CancellationToken cancellationToken)
-    {
+    private async Task<CachedToken> AuthorizeInteractivelyAsync(CancellationToken cancellationToken) {
         string codeVerifier = GenerateBase64UrlRandom(64);
         string codeChallenge = ComputeCodeChallenge(codeVerifier);
         string expectedState = GenerateBase64UrlRandom(24);
@@ -162,33 +148,28 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
             : IPAddress.Loopback;
         var listener = new TcpListener(bindAddress, _redirectUri.Port);
         listener.Start();
-        try
-        {
+        try {
             _logger.LogInformation(
                 "Spotify: opening browser for one-time authorization (redirect URI: {RedirectUri}).",
                 _redirectUri);
 
-            Process.Start(new ProcessStartInfo
-            {
+            Process.Start(new ProcessStartInfo {
                 FileName = authorizeUrl,
                 UseShellExecute = true
             });
 
             string authorizationCode;
-            try
-            {
+            try {
                 authorizationCode = await WaitForAuthorizationCodeAsync(listener, expectedState, timeoutCts.Token);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
                 throw new TimeoutException("Timed out waiting for Spotify authorization callback.");
             }
             var token = await ExchangeAuthorizationCodeAsync(authorizationCode, codeVerifier, cancellationToken);
             _logger.LogInformation("Spotify: user authorization complete.");
             return token;
         }
-        finally
-        {
+        finally {
             listener.Stop();
         }
     }
@@ -196,52 +177,43 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
     private async Task<string> WaitForAuthorizationCodeAsync(
         TcpListener listener,
         string expectedState,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         string expectedPath = _redirectUri.AbsolutePath.TrimEnd('/');
 
-        while (true)
-        {
+        while (true) {
             var client = await listener.AcceptTcpClientAsync(cancellationToken);
 
             using (client)
             using (var stream = client.GetStream())
-            using (var reader = new StreamReader(stream, Encoding.ASCII, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true))
-            {
+            using (var reader = new StreamReader(stream, Encoding.ASCII, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true)) {
                 string? requestLine = await reader.ReadLineAsync(cancellationToken);
-                if (string.IsNullOrWhiteSpace(requestLine))
-                {
+                if (string.IsNullOrWhiteSpace(requestLine)) {
                     continue;
                 }
 
                 // Drain remaining request headers before responding.
-                while (true)
-                {
+                while (true) {
                     string? headerLine = await reader.ReadLineAsync(cancellationToken);
-                    if (string.IsNullOrEmpty(headerLine))
-                    {
+                    if (string.IsNullOrEmpty(headerLine)) {
                         break;
                     }
                 }
 
                 string[] parts = requestLine.Split(' ');
-                if (parts.Length < 2 || !string.Equals(parts[0], "GET", StringComparison.OrdinalIgnoreCase))
-                {
+                if (parts.Length < 2 || !string.Equals(parts[0], "GET", StringComparison.OrdinalIgnoreCase)) {
                     await WriteHttpResponseAsync(stream, "405 Method Not Allowed", "Method not allowed.", cancellationToken);
                     continue;
                 }
 
                 var requestUri = new Uri(_redirectUri, parts[1]);
-                if (!string.Equals(requestUri.AbsolutePath.TrimEnd('/'), expectedPath, StringComparison.OrdinalIgnoreCase))
-                {
+                if (!string.Equals(requestUri.AbsolutePath.TrimEnd('/'), expectedPath, StringComparison.OrdinalIgnoreCase)) {
                     await WriteHttpResponseAsync(stream, "404 Not Found", "Not found.", cancellationToken);
                     continue;
                 }
 
                 var queryParams = ParseQueryString(requestUri.Query);
 
-                if (queryParams.TryGetValue("error", out var error))
-                {
+                if (queryParams.TryGetValue("error", out var error)) {
                     await WriteHttpResponseAsync(
                         stream,
                         "400 Bad Request",
@@ -250,8 +222,7 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
                     throw new InvalidOperationException($"Spotify authorization denied or failed: {error}");
                 }
 
-                if (!queryParams.TryGetValue("state", out var state) || !string.Equals(state, expectedState, StringComparison.Ordinal))
-                {
+                if (!queryParams.TryGetValue("state", out var state) || !string.Equals(state, expectedState, StringComparison.Ordinal)) {
                     await WriteHttpResponseAsync(
                         stream,
                         "400 Bad Request",
@@ -260,8 +231,7 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
                     throw new InvalidOperationException("Spotify OAuth state mismatch.");
                 }
 
-                if (!queryParams.TryGetValue("code", out var code) || string.IsNullOrWhiteSpace(code))
-                {
+                if (!queryParams.TryGetValue("code", out var code) || string.IsNullOrWhiteSpace(code)) {
                     await WriteHttpResponseAsync(
                         stream,
                         "400 Bad Request",
@@ -284,12 +254,9 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
     private async Task<CachedToken> ExchangeAuthorizationCodeAsync(
         string code,
         string codeVerifier,
-        CancellationToken cancellationToken)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
-        {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
+        CancellationToken cancellationToken) {
+        using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint) {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string> {
                 ["grant_type"] = "authorization_code",
                 ["code"] = code,
                 ["redirect_uri"] = _redirectUri.OriginalString,
@@ -301,16 +268,12 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new InvalidOperationException($"Failed to exchange Spotify authorization code ({(int)response.StatusCode}): {body}");
-        }
-
-        return ParseTokenResponse(body, fallbackRefreshToken: null);
+        return !response.IsSuccessStatusCode
+            ? throw new InvalidOperationException($"Failed to exchange Spotify authorization code ({(int)response.StatusCode}): {body}")
+            : ParseTokenResponse(body, fallbackRefreshToken: null);
     }
 
-    private CachedToken ParseTokenResponse(string json, string? fallbackRefreshToken)
-    {
+    private CachedToken ParseTokenResponse(string json, string? fallbackRefreshToken) {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
@@ -323,8 +286,7 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
             ? refreshEl.GetString()
             : fallbackRefreshToken;
 
-        return new CachedToken
-        {
+        return new CachedToken {
             ClientId = _clientId,
             Scope = RequiredScopes,
             AccessToken = accessToken,
@@ -333,87 +295,67 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
         };
     }
 
-    private CachedToken? LoadCachedToken()
-    {
-        try
-        {
-            if (!File.Exists(_tokenCachePath))
-            {
+    private CachedToken? LoadCachedToken() {
+        try {
+            if (!File.Exists(_tokenCachePath)) {
                 return null;
             }
 
             string json = File.ReadAllText(_tokenCachePath);
             var token = JsonSerializer.Deserialize<CachedToken>(json);
-            if (token is null
+            return token is null
                 || !string.Equals(token.ClientId, _clientId, StringComparison.Ordinal)
-                || !string.Equals(token.Scope, RequiredScopes, StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            return token;
+                || !string.Equals(token.Scope, RequiredScopes, StringComparison.Ordinal)
+                ? null
+                : token;
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "Spotify: could not read cached token; re-authenticating.");
             return null;
         }
     }
 
-    private void SaveCachedToken(CachedToken token)
-    {
-        try
-        {
+    private void SaveCachedToken(CachedToken token) {
+        try {
             string? directory = Path.GetDirectoryName(_tokenCachePath);
-            if (!string.IsNullOrEmpty(directory))
-            {
+            if (!string.IsNullOrEmpty(directory)) {
                 Directory.CreateDirectory(directory);
             }
 
             string json = JsonSerializer.Serialize(token, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(_tokenCachePath, json);
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "Spotify: failed to persist token cache to {Path}.", _tokenCachePath);
         }
     }
 
-    private void DeleteCachedToken()
-    {
-        try
-        {
-            if (File.Exists(_tokenCachePath))
-            {
+    private void DeleteCachedToken() {
+        try {
+            if (File.Exists(_tokenCachePath)) {
                 File.Delete(_tokenCachePath);
             }
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "Spotify: failed to delete invalid token cache.");
         }
     }
 
-    private static Uri ValidateRedirectUri(string redirectUri)
-    {
-        if (!Uri.TryCreate(redirectUri, UriKind.Absolute, out var uri)
+    private static Uri ValidateRedirectUri(string redirectUri) {
+        return !Uri.TryCreate(redirectUri, UriKind.Absolute, out var uri)
             || !string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase)
-            || (!uri.IsLoopback && !string.Equals(uri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new ArgumentException(
+            || (!uri.IsLoopback && !string.Equals(uri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase))
+            ? throw new ArgumentException(
                 $"SPOTIFY_REDIRECT_URI must be a local http loopback URI (e.g. {DefaultRedirectUri}).",
-                nameof(redirectUri));
-        }
-
-        return uri;
+                nameof(redirectUri))
+            : uri;
     }
 
     private static async Task WriteHttpResponseAsync(
         NetworkStream stream,
         string status,
         string htmlBody,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         byte[] bodyBytes = Encoding.UTF8.GetBytes(htmlBody);
         string headers =
             $"HTTP/1.1 {status}\r\n" +
@@ -427,23 +369,18 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
         await stream.FlushAsync(cancellationToken);
     }
 
-    private static Dictionary<string, string> ParseQueryString(string query)
-    {
+    private static Dictionary<string, string> ParseQueryString(string query) {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (string.IsNullOrEmpty(query))
-        {
+        if (string.IsNullOrEmpty(query)) {
             return result;
         }
 
-        foreach (string pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
+        foreach (string pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)) {
             int idx = pair.IndexOf('=');
-            if (idx < 0)
-            {
+            if (idx < 0) {
                 result[Uri.UnescapeDataString(pair.Replace('+', ' '))] = string.Empty;
             }
-            else
-            {
+            else {
                 string key = Uri.UnescapeDataString(pair[..idx].Replace('+', ' '));
                 string value = Uri.UnescapeDataString(pair[(idx + 1)..].Replace('+', ' '));
                 result[key] = value;
@@ -453,28 +390,24 @@ public sealed class SpotifyUserAuthenticator : ISpotifyAccessTokenProvider
         return result;
     }
 
-    private static string GenerateBase64UrlRandom(int byteCount)
-    {
+    private static string GenerateBase64UrlRandom(int byteCount) {
         byte[] bytes = RandomNumberGenerator.GetBytes(byteCount);
         return Base64UrlEncode(bytes);
     }
 
-    private static string ComputeCodeChallenge(string codeVerifier)
-    {
+    private static string ComputeCodeChallenge(string codeVerifier) {
         byte[] hash = SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier));
         return Base64UrlEncode(hash);
     }
 
-    private static string Base64UrlEncode(byte[] bytes)
-    {
+    private static string Base64UrlEncode(byte[] bytes) {
         return Convert.ToBase64String(bytes)
             .TrimEnd('=')
             .Replace('+', '-')
             .Replace('/', '_');
     }
 
-    private sealed class CachedToken
-    {
+    private sealed class CachedToken {
         [JsonPropertyName("client_id")]
         public string ClientId { get; set; } = string.Empty;
 

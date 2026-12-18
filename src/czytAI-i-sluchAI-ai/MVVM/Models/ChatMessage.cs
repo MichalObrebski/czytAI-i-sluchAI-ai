@@ -1,7 +1,6 @@
 namespace czytAI_i_sluchAI_ai.MVVM.Models;
 
-public enum ChatMessageRole
-{
+public enum ChatMessageRole {
     User,
     Assistant,
     System,
@@ -15,14 +14,12 @@ public sealed record ChatMessage(
     ChatMessageRole Role,
     string Content,
     DateTime Timestamp,
-    string? Subtitle = null)
-{
+    string? Subtitle = null) {
     public string FormattedTime => Timestamp.ToString("HH:mm");
 
     public string HeaderLabel => !string.IsNullOrWhiteSpace(Subtitle)
         ? Subtitle!
-        : Role switch
-        {
+        : Role switch {
             ChatMessageRole.User => "You",
             ChatMessageRole.Assistant => "Curator",
             ChatMessageRole.Error => "Error",

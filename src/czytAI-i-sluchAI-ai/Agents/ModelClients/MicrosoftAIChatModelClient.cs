@@ -1,6 +1,9 @@
 using System.Text.Json;
+
 using czytAI_i_sluchAI_ai.Agents.Messages;
+
 using Microsoft.Extensions.AI;
+
 using AIChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
 namespace czytAI_i_sluchAI_ai.Agents.ModelClients;
@@ -20,12 +23,10 @@ namespace czytAI_i_sluchAI_ai.Agents.ModelClients;
 /// Tools are only declared to the model here, never run by the library: running them stays
 /// in <see cref="Agent"/>, the same as for every other adapter.
 /// </remarks>
-public sealed class MicrosoftAIChatModelClient : IChatModelClient
-{
+public sealed class MicrosoftAIChatModelClient : IChatModelClient {
     private readonly IChatClient _chatClient;
 
-    public MicrosoftAIChatModelClient(IChatClient chatClient, string providerName)
-    {
+    public MicrosoftAIChatModelClient(IChatClient chatClient, string providerName) {
         _chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
         ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
         ProviderName = providerName;
@@ -37,20 +38,17 @@ public sealed class MicrosoftAIChatModelClient : IChatModelClient
         string model,
         IReadOnlyList<AgentMessage> conversation,
         IReadOnlyList<IAgentTool> tools,
-        CancellationToken cancellationToken)
-    {
-        var options = new ChatOptions
-        {
+        CancellationToken cancellationToken) {
+        var options = new ChatOptions {
             ModelId = model,
             ToolMode = ChatToolMode.Auto,
 
             // Declarations only (name, description, parameter schema), with nothing to invoke.
-            Tools = tools
+            Tools = [.. tools
                 .Select(tool => (AITool)AIFunctionFactory.CreateDeclaration(
                     tool.Name,
                     tool.Description,
-                    JsonSerializer.SerializeToElement(tool.ParametersSchema)))
-                .ToList(),
+                    JsonSerializer.SerializeToElement(tool.ParametersSchema)))],
         };
 
         var response = await _chatClient.GetResponseAsync(conversation.Select(ToAIMessage), options, cancellationToken);
@@ -65,8 +63,7 @@ public sealed class MicrosoftAIChatModelClient : IChatModelClient
                 JsonSerializer.SerializeToElement(call.Arguments ?? new Dictionary<string, object?>())))
             .ToList();
 
-        return new AgentMessage(AgentRole.Assistant, reply.Text)
-        {
+        return new AgentMessage(AgentRole.Assistant, reply.Text) {
             ToolCalls = toolCalls,
 
             // Sent back as is, so provider-specific content (such as reasoning data) is not lost.
@@ -74,8 +71,7 @@ public sealed class MicrosoftAIChatModelClient : IChatModelClient
         };
     }
 
-    private static AIChatMessage ToAIMessage(AgentMessage message) => message.Role switch
-    {
+    private static AIChatMessage ToAIMessage(AgentMessage message) => message.Role switch {
         AgentRole.System => new AIChatMessage(ChatRole.System, message.Content),
         AgentRole.User => new AIChatMessage(ChatRole.User, message.Content),
 
@@ -87,16 +83,13 @@ public sealed class MicrosoftAIChatModelClient : IChatModelClient
         _ => throw new ArgumentOutOfRangeException(nameof(message), message.Role, "Unknown message role."),
     };
 
-    private static List<AIContent> BuildAssistantContents(AgentMessage message)
-    {
+    private static List<AIContent> BuildAssistantContents(AgentMessage message) {
         var contents = new List<AIContent>();
-        if (!string.IsNullOrEmpty(message.Content))
-        {
+        if (!string.IsNullOrEmpty(message.Content)) {
             contents.Add(new TextContent(message.Content));
         }
 
-        foreach (var call in message.ToolCalls)
-        {
+        foreach (var call in message.ToolCalls) {
             var arguments = JsonSerializer.Deserialize<Dictionary<string, object?>>(call.Arguments.GetRawText());
             contents.Add(new FunctionCallContent(call.Id, call.Name, arguments));
         }

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Windows;
+
 using czytAI_i_sluchAI_ai.Agents;
 using czytAI_i_sluchAI_ai.Agents.ModelClients;
 using czytAI_i_sluchAI_ai.Agents.Prompts;
@@ -14,6 +15,7 @@ using czytAI_i_sluchAI_ai.PdfReader.Native;
 using czytAI_i_sluchAI_ai.PdfReader.Services;
 using czytAI_i_sluchAI_ai.Services.LocalCatalog;
 using czytAI_i_sluchAI_ai.Services.Spotify;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -24,26 +26,22 @@ namespace czytAI_i_sluchAI_ai;
 /// Everything is registered in a dependency injection container, and every class receives
 /// what it needs through its constructor.
 /// </summary>
-public partial class App : Application
-{
+public partial class App : Application {
     private ServiceProvider? _services;
 
     public static bool IsDarkTheme { get; private set; }
 
     public static bool IsOverdriveTheme { get; private set; }
 
-    public static void ApplyTheme(bool isDark, bool isOverdrive = false)
-    {
+    public static void ApplyTheme(bool isDark, bool isOverdrive = false) {
         IsOverdriveTheme = isOverdrive;
         IsDarkTheme = isOverdrive || isDark;
-        if (Current is null)
-        {
+        if (Current is null) {
             return;
         }
 
         var merged = Current.Resources.MergedDictionaries;
-        if (merged.Count == 0)
-        {
+        if (merged.Count == 0) {
             return;
         }
 
@@ -52,14 +50,12 @@ public partial class App : Application
             : (isDark ? "PdfReader/Themes/DarkTheme.xaml" : "PdfReader/Themes/LightTheme.xaml");
         merged[0] = new ResourceDictionary { Source = new Uri(uri, UriKind.Relative) };
 
-        foreach (Window window in Current.Windows)
-        {
+        foreach (Window window in Current.Windows) {
             WindowTitleBarHelper.ApplyDarkTitleBar(window, IsDarkTheme);
         }
     }
 
-    protected override void OnStartup(StartupEventArgs e)
-    {
+    protected override void OnStartup(StartupEventArgs e) {
         base.OnStartup(e);
 
         // Keys and optional settings must be loaded before any registration below reads them.
@@ -76,15 +72,13 @@ public partial class App : Application
         _ = _services.GetRequiredService<MainViewModel>().InitializeAsync();
     }
 
-    protected override void OnExit(ExitEventArgs e)
-    {
+    protected override void OnExit(ExitEventArgs e) {
         // Disposes what the container created, such as loggers, HttpClient, coordinator, and PDFium handle.
         _services?.Dispose();
         base.OnExit(e);
     }
 
-    private static ServiceCollection ConfigureServices()
-    {
+    private static ServiceCollection ConfigureServices() {
         var services = new ServiceCollection();
 
         // ── Model and API: change these lines to switch what runs the agent ─────────────────
@@ -179,8 +173,7 @@ public partial class App : Application
 
         // The local catalog (RAG) is optional: without the database the app runs without the
         // search_local_catalog tool.
-        if (File.Exists(LocalTrackCatalog.DefaultDatabasePath))
-        {
+        if (File.Exists(LocalTrackCatalog.DefaultDatabasePath)) {
             services.AddSingleton(sp => LocalTrackCatalog.Open(
                 LocalTrackCatalog.DefaultDatabasePath,
                 sp.GetRequiredService<ILogger<LocalTrackCatalog>>()));
@@ -215,16 +208,14 @@ public partial class App : Application
     /// Creates the agent for the view model. Any exception (such as a missing key) is shown
     /// in the window by the view model.
     /// </summary>
-    private static async Task<Agent> CreateAgentAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
+    private static async Task<Agent> CreateAgentAsync(IServiceProvider services, CancellationToken cancellationToken) {
         // The first Spotify token is requested right away, so wrong credentials (or the
         // browser sign-in of option B) happen at startup rather than on the first command.
         await services.GetRequiredService<ISpotifyAccessTokenProvider>().GetAccessTokenAsync(cancellationToken);
 
         // Opening the catalog touches the disk, so it is done off the UI thread.
         var catalog = await Task.Run(() => services.GetService<LocalTrackCatalog>(), cancellationToken);
-        if (catalog is null)
-        {
+        if (catalog is null) {
             services.GetRequiredService<ILogger<App>>().LogWarning(
                 "Local catalog not found at {Path}; the search_local_catalog tool is disabled.",
                 LocalTrackCatalog.DefaultDatabasePath);
@@ -243,8 +234,7 @@ public partial class App : Application
             || value == "1"
             || value.Equals("yes", StringComparison.OrdinalIgnoreCase));
 
-    private static string RequireEnvironmentVariable(string name, string hint)
-    {
+    private static string RequireEnvironmentVariable(string name, string hint) {
         string? value = Environment.GetEnvironmentVariable(name);
         return string.IsNullOrWhiteSpace(value)
             ? throw new InvalidOperationException($"{name} is missing. {hint}")

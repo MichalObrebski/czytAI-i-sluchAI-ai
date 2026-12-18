@@ -11,8 +11,7 @@ namespace czytAI_i_sluchAI_ai.MVVM.Controls;
 /// Renders full-window cyberpunk explosion, shockwave, particle, screen-shake, and power-down
 /// animations onto a transparent overlay Canvas when toggling Overdrive mode.
 /// </summary>
-public sealed class OverdriveEffectsController
-{
+public sealed class OverdriveEffectsController {
     private const double EngageDurationSeconds = 1.25;
     private const double PowerDownDurationSeconds = 0.45;
     private const double ThemeSwapTimeSeconds = 0.14;
@@ -43,14 +42,12 @@ public sealed class OverdriveEffectsController
     private readonly List<ShockwaveRing> _rings = [];
     private readonly List<ParticleItem> _particles = [];
 
-    public OverdriveEffectsController(TranslateTransform shakeTransform, Canvas fxCanvas)
-    {
+    public OverdriveEffectsController(TranslateTransform shakeTransform, Canvas fxCanvas) {
         _shakeTransform = shakeTransform ?? throw new ArgumentNullException(nameof(shakeTransform));
         _fxCanvas = fxCanvas ?? throw new ArgumentNullException(nameof(fxCanvas));
     }
 
-    public void PlayEngageExplosion(Point origin, Action onPeakThemeSwap)
-    {
+    public void PlayEngageExplosion(Point origin, Action onPeakThemeSwap) {
         Stop();
 
         _canvasWidth = _fxCanvas.ActualWidth > 10 ? _fxCanvas.ActualWidth : 1280;
@@ -67,8 +64,7 @@ public sealed class OverdriveEffectsController
         StartLoop();
     }
 
-    public void PlayPowerDownPulse(Point origin, Action onThemeRestore)
-    {
+    public void PlayPowerDownPulse(Point origin, Action onThemeRestore) {
         Stop();
 
         _canvasWidth = _fxCanvas.ActualWidth > 10 ? _fxCanvas.ActualWidth : 1280;
@@ -85,10 +81,8 @@ public sealed class OverdriveEffectsController
         StartLoop();
     }
 
-    public void Stop()
-    {
-        if (_isRunning)
-        {
+    public void Stop() {
+        if (_isRunning) {
             CompositionTarget.Rendering -= OnRendering;
             _isRunning = false;
         }
@@ -106,20 +100,17 @@ public sealed class OverdriveEffectsController
         _shakeTransform.Y = 0;
     }
 
-    private void StartLoop()
-    {
+    private void StartLoop() {
         _isRunning = true;
         _stopwatch.Restart();
         CompositionTarget.Rendering += OnRendering;
     }
 
-    private void BuildEngageVisuals()
-    {
+    private void BuildEngageVisuals() {
         // 1. Full-window radial flash
         double relX = Math.Clamp(_origin.X / _canvasWidth, 0.0, 1.0);
         double relY = Math.Clamp(_origin.Y / _canvasHeight, 0.0, 1.0);
-        _flashBrush = new RadialGradientBrush
-        {
+        _flashBrush = new RadialGradientBrush {
             Center = new Point(relX, relY),
             GradientOrigin = new Point(relX, relY),
             RadiusX = 0.05,
@@ -133,8 +124,7 @@ public sealed class OverdriveEffectsController
             }
         };
 
-        _flashOverlay = new Rectangle
-        {
+        _flashOverlay = new Rectangle {
             Width = _canvasWidth,
             Height = _canvasHeight,
             Fill = _flashBrush,
@@ -152,8 +142,7 @@ public sealed class OverdriveEffectsController
 
         // 3. 56 glowing neon sparks & directional streak shards
         Color[] palette = [NeonMagenta, NeonCyan, NeonViolet, NeonYellow, Colors.White];
-        for (int i = 0; i < 56; i++)
-        {
+        for (int i = 0; i < 56; i++) {
             bool isStreak = (i % 3) != 0;
             Color color = palette[i % palette.Length];
             var brush = new SolidColorBrush(color);
@@ -164,11 +153,9 @@ public sealed class OverdriveEffectsController
             double size = isStreak ? (8.0 + Random.Shared.NextDouble() * 16.0) : (4.0 + Random.Shared.NextDouble() * 7.0);
 
             FrameworkElement shape;
-            if (isStreak)
-            {
+            if (isStreak) {
                 double thickness = 2.0 + Random.Shared.NextDouble() * 2.6;
-                var rect = new Rectangle
-                {
+                var rect = new Rectangle {
                     Width = size,
                     Height = thickness,
                     RadiusX = thickness / 2.0,
@@ -179,10 +166,8 @@ public sealed class OverdriveEffectsController
                 };
                 shape = rect;
             }
-            else
-            {
-                shape = new Ellipse
-                {
+            else {
+                shape = new Ellipse {
                     Width = size,
                     Height = size,
                     Fill = brush,
@@ -190,10 +175,8 @@ public sealed class OverdriveEffectsController
                 };
             }
 
-            if ((i % 4) == 0)
-            {
-                shape.Effect = new DropShadowEffect
-                {
+            if ((i % 4) == 0) {
+                shape.Effect = new DropShadowEffect {
                     Color = color,
                     BlurRadius = 10,
                     ShadowDepth = 0,
@@ -205,8 +188,7 @@ public sealed class OverdriveEffectsController
             var rotate = new RotateTransform(angle * 180.0 / Math.PI);
             var group = new TransformGroup();
             group.Children.Add(scale);
-            if (isStreak)
-            {
+            if (isStreak) {
                 group.Children.Add(rotate);
             }
 
@@ -230,8 +212,7 @@ public sealed class OverdriveEffectsController
 
         // 4. Centered kinetic cyberpunk banner
         _bannerScale = new ScaleTransform(0.45, 0.45);
-        var bannerBorderBrush = new LinearGradientBrush
-        {
+        var bannerBorderBrush = new LinearGradientBrush {
             StartPoint = new Point(0, 0),
             EndPoint = new Point(1, 0),
             GradientStops =
@@ -241,8 +222,7 @@ public sealed class OverdriveEffectsController
             }
         };
 
-        var titleText = new TextBlock
-        {
+        var titleText = new TextBlock {
             Text = "OVERDRIVE MODE",
             FontSize = 26,
             FontWeight = FontWeights.ExtraBold,
@@ -250,8 +230,7 @@ public sealed class OverdriveEffectsController
             HorizontalAlignment = HorizontalAlignment.Center
         };
 
-        var subtitleText = new TextBlock
-        {
+        var subtitleText = new TextBlock {
             Text = "AI SOUNDTRACK ENGAGED",
             FontSize = 11.5,
             FontWeight = FontWeights.Bold,
@@ -260,14 +239,12 @@ public sealed class OverdriveEffectsController
             Margin = new Thickness(0, 3, 0, 0)
         };
 
-        var stack = new StackPanel
-        {
+        var stack = new StackPanel {
             HorizontalAlignment = HorizontalAlignment.Center,
             Children = { titleText, subtitleText }
         };
 
-        _banner = new Border
-        {
+        _banner = new Border {
             Background = new SolidColorBrush(Color.FromArgb(0xDC, 0x09, 0x08, 0x12)),
             BorderBrush = bannerBorderBrush,
             BorderThickness = new Thickness(2),
@@ -278,8 +255,7 @@ public sealed class OverdriveEffectsController
             RenderTransform = _bannerScale,
             Opacity = 0.0,
             IsHitTestVisible = false,
-            Effect = new DropShadowEffect
-            {
+            Effect = new DropShadowEffect {
                 Color = NeonMagenta,
                 BlurRadius = 24,
                 ShadowDepth = 0,
@@ -294,14 +270,12 @@ public sealed class OverdriveEffectsController
         Canvas.SetTop(_banner, (_canvasHeight - desired.Height) / 2.0);
     }
 
-    private void BuildPowerDownVisuals()
-    {
+    private void BuildPowerDownVisuals() {
         AddShockwaveRing(NeonCyan, delaySeconds: 0.0, durationSeconds: 0.38, startThickness: 4.5, inward: true);
         AddShockwaveRing(NeonMagenta, delaySeconds: 0.05, durationSeconds: 0.40, startThickness: 4.0, inward: true);
 
         Color[] palette = [NeonCyan, NeonMagenta, NeonViolet];
-        for (int i = 0; i < 18; i++)
-        {
+        for (int i = 0; i < 18; i++) {
             Color color = palette[i % palette.Length];
             double angle = (i / 18.0) * Math.PI * 2.0 + Random.Shared.NextDouble() * 0.25;
             double startDist = 90.0 + Random.Shared.NextDouble() * 140.0;
@@ -309,8 +283,7 @@ public sealed class OverdriveEffectsController
             double startY = _origin.Y + Math.Sin(angle) * startDist;
             double speed = startDist / 0.36;
 
-            var dot = new Ellipse
-            {
+            var dot = new Ellipse {
                 Width = 6,
                 Height = 6,
                 Fill = new SolidColorBrush(color),
@@ -342,18 +315,15 @@ public sealed class OverdriveEffectsController
         double delaySeconds,
         double durationSeconds,
         double startThickness,
-        bool inward = false)
-    {
-        var ellipse = new Ellipse
-        {
+        bool inward = false) {
+        var ellipse = new Ellipse {
             Width = 10,
             Height = 10,
             Stroke = new SolidColorBrush(color),
             StrokeThickness = startThickness,
             Opacity = 0.0,
             IsHitTestVisible = false,
-            Effect = new DropShadowEffect
-            {
+            Effect = new DropShadowEffect {
                 Color = color,
                 BlurRadius = 16,
                 ShadowDepth = 0,
@@ -365,14 +335,12 @@ public sealed class OverdriveEffectsController
         _rings.Add(new ShockwaveRing(ellipse, delaySeconds, durationSeconds, startThickness, inward));
     }
 
-    private void OnRendering(object? sender, EventArgs e)
-    {
+    private void OnRendering(object? sender, EventArgs e) {
         double elapsed = _stopwatch.Elapsed.TotalSeconds;
         double dt = Math.Clamp(elapsed - _lastTickSeconds, 0.0, 0.05);
         _lastTickSeconds = elapsed;
 
-        if (!_themeSwapped && elapsed >= ThemeSwapTimeSeconds)
-        {
+        if (!_themeSwapped && elapsed >= ThemeSwapTimeSeconds) {
             _themeSwapped = true;
             _onThemeSwap?.Invoke();
         }
@@ -380,27 +348,22 @@ public sealed class OverdriveEffectsController
         UpdateRings(elapsed);
         UpdateParticles(elapsed, dt);
 
-        if (_isEngageAnimation)
-        {
+        if (_isEngageAnimation) {
             UpdateFlash(elapsed);
             UpdateScreenShake(elapsed);
             UpdateBanner(elapsed);
 
-            if (elapsed >= EngageDurationSeconds)
-            {
+            if (elapsed >= EngageDurationSeconds) {
                 Stop();
             }
         }
-        else if (elapsed >= PowerDownDurationSeconds)
-        {
+        else if (elapsed >= PowerDownDurationSeconds) {
             Stop();
         }
     }
 
-    private void UpdateFlash(double elapsed)
-    {
-        if (_flashOverlay is null || _flashBrush is null)
-        {
+    private void UpdateFlash(double elapsed) {
+        if (_flashOverlay is null || _flashBrush is null) {
             return;
         }
 
@@ -412,13 +375,10 @@ public sealed class OverdriveEffectsController
         _flashOverlay.Opacity = Math.Max(0.0, 0.85 * (1.0 - progress) * (1.0 - progress));
     }
 
-    private void UpdateRings(double elapsed)
-    {
-        foreach (ShockwaveRing ring in _rings)
-        {
+    private void UpdateRings(double elapsed) {
+        foreach (ShockwaveRing ring in _rings) {
             double local = elapsed - ring.DelaySeconds;
-            if (local < 0 || local > ring.DurationSeconds)
-            {
+            if (local < 0 || local > ring.DurationSeconds) {
                 ring.Ellipse.Opacity = 0.0;
                 continue;
             }
@@ -440,18 +400,14 @@ public sealed class OverdriveEffectsController
         }
     }
 
-    private void UpdateParticles(double elapsed, double dt)
-    {
-        foreach (ParticleItem p in _particles)
-        {
-            if (elapsed >= p.Lifetime)
-            {
+    private void UpdateParticles(double elapsed, double dt) {
+        foreach (ParticleItem p in _particles) {
+            if (elapsed >= p.Lifetime) {
                 p.Shape.Opacity = 0.0;
                 continue;
             }
 
-            if (p.Drag > 0)
-            {
+            if (p.Drag > 0) {
                 double damping = Math.Exp(-p.Drag * dt);
                 p.Vx *= damping;
                 p.Vy = (p.Vy + p.Gravity * dt) * damping;
@@ -471,10 +427,8 @@ public sealed class OverdriveEffectsController
         }
     }
 
-    private void UpdateScreenShake(double elapsed)
-    {
-        if (elapsed < 0.04 || elapsed > 0.24)
-        {
+    private void UpdateScreenShake(double elapsed) {
+        if (elapsed < 0.04 || elapsed > 0.24) {
             _shakeTransform.X = 0;
             _shakeTransform.Y = 0;
             return;
@@ -486,35 +440,29 @@ public sealed class OverdriveEffectsController
         _shakeTransform.Y = (Random.Shared.NextDouble() * 2.0 - 1.0) * amplitude;
     }
 
-    private void UpdateBanner(double elapsed)
-    {
-        if (_banner is null || _bannerScale is null)
-        {
+    private void UpdateBanner(double elapsed) {
+        if (_banner is null || _bannerScale is null) {
             return;
         }
 
-        if (elapsed < 0.06 || elapsed > 1.12)
-        {
+        if (elapsed < 0.06 || elapsed > 1.12) {
             _banner.Opacity = 0.0;
             return;
         }
 
-        if (elapsed < 0.24)
-        {
+        if (elapsed < 0.24) {
             double t = (elapsed - 0.06) / 0.18;
             double scale = 0.45 + 0.55 * EaseOutBack(t);
             _bannerScale.ScaleX = scale;
             _bannerScale.ScaleY = scale;
             _banner.Opacity = Math.Clamp(t * 1.4, 0.0, 1.0);
         }
-        else if (elapsed <= 0.78)
-        {
+        else if (elapsed <= 0.78) {
             _bannerScale.ScaleX = 1.0;
             _bannerScale.ScaleY = 1.0;
             _banner.Opacity = 1.0;
         }
-        else
-        {
+        else {
             double t = Math.Clamp((elapsed - 0.78) / 0.32, 0.0, 1.0);
             double scale = 1.0 + 0.12 * EaseOutCubic(t);
             _bannerScale.ScaleX = scale;
@@ -526,14 +474,12 @@ public sealed class OverdriveEffectsController
     private static Point ClampOrigin(Point origin, double width, double height) =>
         new(Math.Clamp(origin.X, 0, width), Math.Clamp(origin.Y, 0, height));
 
-    private static double EaseOutCubic(double t)
-    {
+    private static double EaseOutCubic(double t) {
         double inv = 1.0 - Math.Clamp(t, 0.0, 1.0);
         return 1.0 - inv * inv * inv;
     }
 
-    private static double EaseOutBack(double t)
-    {
+    private static double EaseOutBack(double t) {
         const double c1 = 1.70158;
         const double c3 = c1 + 1.0;
         double x = Math.Clamp(t, 0.0, 1.0) - 1.0;
@@ -559,8 +505,7 @@ public sealed class OverdriveEffectsController
         double Gravity,
         double Lifetime,
         double HalfWidth,
-        double HalfHeight)
-    {
+        double HalfHeight) {
         public FrameworkElement Shape { get; } = shape;
         public ScaleTransform Scale { get; } = scale;
         public RotateTransform? Rotate { get; } = rotate;

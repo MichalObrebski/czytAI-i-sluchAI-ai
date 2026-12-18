@@ -7,8 +7,7 @@ namespace czytAI_i_sluchAI_ai.Services.LocalCatalog.Search;
 /// favorite genres, closeness to the preferred acousticness, and disliked artists.
 /// Does nothing when personalization is off.
 /// </summary>
-public sealed class TasteReRanker : ITrackReRanker
-{
+public sealed class TasteReRanker : ITrackReRanker {
     /// <summary>Score bonus per unit of personalization weight for a track in several favorite genres.</summary>
     private const double MultiGenreBonusPerWeight = 0.04;
 
@@ -22,11 +21,9 @@ public sealed class TasteReRanker : ITrackReRanker
     private const double DislikedArtistPenalty = 0.20;
     private const double DislikedArtistPenaltyPerWeight = 0.08;
 
-    public IReadOnlyList<ScoredTrack> ReRank(IReadOnlyList<ScoredTrack> ranked, LocalCatalogQuery query)
-    {
+    public IReadOnlyList<ScoredTrack> ReRank(IReadOnlyList<ScoredTrack> ranked, LocalCatalogQuery query) {
         double tasteWeight = query.EffectivePersonalizationWeight;
-        if (tasteWeight <= 0.0 || ranked.Count == 0)
-        {
+        if (tasteWeight <= 0.0 || ranked.Count == 0) {
             return ranked;
         }
 
@@ -35,46 +32,39 @@ public sealed class TasteReRanker : ITrackReRanker
             || query.DislikedArtists is { Count: > 0 }
             || rewardsAcousticness;
 
-        if (!hasRefinements)
-        {
+        if (!hasRefinements) {
             return ranked;
         }
 
         var adjusted = new List<ScoredTrack>(ranked.Count);
-        foreach (var (track, score) in ranked)
-        {
+        foreach (var (track, score) in ranked) {
             double delta = 0.0;
             string primaryArtist = SpotifyTrack.PrimaryArtistOf(track.Artists);
 
             // Multi-genre synergy bonus (single artist & single genre bonuses are already applied by the retriever).
-            if (query.PreferredGenres is { Count: > 0 } && track.Genres.Count >= MinMatchingGenresForBonus)
-            {
+            if (query.PreferredGenres is { Count: > 0 } && track.Genres.Count >= MinMatchingGenresForBonus) {
                 int matchingGenres = track.Genres.Count(query.PreferredGenres.Contains);
-                if (matchingGenres >= MinMatchingGenresForBonus)
-                {
+                if (matchingGenres >= MinMatchingGenresForBonus) {
                     delta -= MultiGenreBonusPerWeight * tasteWeight;
                 }
             }
 
-            if (rewardsAcousticness)
-            {
+            if (rewardsAcousticness) {
                 double distance = Math.Min(1.0, Math.Abs(track.Acousticness - query.PreferredAcousticness!.Value));
                 delta -= AcousticnessBonusPerWeight * tasteWeight * (1.0 - distance);
             }
 
             if (query.DislikedArtists is { Count: > 0 }
                 && primaryArtist.Length > 0
-                && query.DislikedArtists.Contains(primaryArtist))
-            {
+                && query.DislikedArtists.Contains(primaryArtist)) {
                 delta += DislikedArtistPenalty + DislikedArtistPenaltyPerWeight * tasteWeight;
             }
 
             adjusted.Add(new ScoredTrack(track, score + delta));
         }
 
-        return adjusted
+        return [.. adjusted
             .OrderBy(x => x.Score)
-            .ThenByDescending(x => x.Track.Popularity)
-            .ToList();
+            .ThenByDescending(x => x.Track.Popularity)];
     }
 }

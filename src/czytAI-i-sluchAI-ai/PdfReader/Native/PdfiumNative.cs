@@ -6,8 +6,7 @@ namespace czytAI_i_sluchAI_ai.PdfReader.Native;
 /// Direct P/Invoke bindings to Google's PDFium native library (pdfium.dll).
 /// All calls into PDFium MUST be serialized through a single lock because PDFium is not thread-safe.
 /// </summary>
-internal static class PdfiumNative
-{
+internal static class PdfiumNative {
     private const string DllName = "pdfium";
 
     // Error codes returned by FPDF_GetLastError()
@@ -45,15 +44,13 @@ internal static class PdfiumNative
     public const uint PDFACTION_EMBEDDEDGOTO = 5;
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct FS_SIZEF
-    {
+    public struct FS_SIZEF {
         public float Width;
         public float Height;
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct FS_RECTF
-    {
+    public struct FS_RECTF {
         public float Left;
         public float Top;
         public float Right;

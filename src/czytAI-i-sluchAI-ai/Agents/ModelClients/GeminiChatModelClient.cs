@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Text.Json;
+
 using czytAI_i_sluchAI_ai.Agents.Messages;
 
 namespace czytAI_i_sluchAI_ai.Agents.ModelClients;
@@ -12,8 +13,7 @@ namespace czytAI_i_sluchAI_ai.Agents.ModelClients;
 /// the signature is missing. To keep it, the model's message is stored as received in
 /// <see cref="AgentMessage.ProviderState"/> and sent back unchanged.
 /// </remarks>
-public sealed class GeminiChatModelClient : IChatModelClient
-{
+public sealed class GeminiChatModelClient : IChatModelClient {
     private const string ChatEndpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 
     // Above the default of 1.0: more varied song choices for similar scenes.
@@ -23,8 +23,7 @@ public sealed class GeminiChatModelClient : IChatModelClient
     private readonly string _apiKey;
 
     /// <param name="apiKey">Gemini API key, from https://aistudio.google.com/apikey.</param>
-    public GeminiChatModelClient(string apiKey, HttpClient httpClient)
-    {
+    public GeminiChatModelClient(string apiKey, HttpClient httpClient) {
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         _apiKey = apiKey;
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
@@ -36,10 +35,8 @@ public sealed class GeminiChatModelClient : IChatModelClient
         string model,
         IReadOnlyList<AgentMessage> conversation,
         IReadOnlyList<IAgentTool> tools,
-        CancellationToken cancellationToken)
-    {
-        var body = new
-        {
+        CancellationToken cancellationToken) {
+        var body = new {
             model,
             messages = conversation.Select(ToGeminiMessage).ToArray(),
             temperature = Temperature,
@@ -51,19 +48,16 @@ public sealed class GeminiChatModelClient : IChatModelClient
         return ChatApiJson.ReadAssistantMessage(response.GetProperty("choices")[0].GetProperty("message"));
     }
 
-    private static object ToGeminiMessage(AgentMessage message) => message.Role switch
-    {
+    private static object ToGeminiMessage(AgentMessage message) => message.Role switch {
         AgentRole.System => new { role = "system", content = message.Content ?? string.Empty },
         AgentRole.User => new { role = "user", content = message.Content ?? string.Empty },
 
         // A message this adapter received earlier goes back exactly as Gemini sent it.
         AgentRole.Assistant when message.ProviderState is JsonElement original => original,
-        AgentRole.Assistant => new
-        {
+        AgentRole.Assistant => new {
             role = "assistant",
             content = message.Content,
-            tool_calls = message.ToolCalls.Select(call => new
-            {
+            tool_calls = message.ToolCalls.Select(call => new {
                 id = call.Id,
                 type = "function",
                 function = new { name = call.Name, arguments = call.Arguments.GetRawText() },

@@ -1,8 +1,7 @@
 namespace czytAI_i_sluchAI_ai.PdfReader.Services;
 
 /// <summary>What the soundtrack should do after a navigation.</summary>
-internal enum ReadingUpdateKind
-{
+internal enum ReadingUpdateKind {
     /// <summary>Nothing new entered the lookahead window.</summary>
     None,
 
@@ -21,8 +20,7 @@ internal sealed record ReadingUpdate(
     ReadingUpdateKind Kind,
     string FreshStartReason,
     bool IsJump,
-    IReadOnlyList<int> NewPages)
-{
+    IReadOnlyList<int> NewPages) {
     public static ReadingUpdate None { get; } = new(ReadingUpdateKind.None, string.Empty, false, []);
 }
 
@@ -32,8 +30,7 @@ internal sealed record ReadingUpdate(
 /// or nothing.
 /// </summary>
 /// <remarks>Not thread-safe: the caller must serialize access.</remarks>
-internal sealed class ReadingProgressTracker
-{
+internal sealed class ReadingProgressTracker {
     private const string NewPdfReason = "New PDF opened";
     private const string JumpReason = "Jumped to a new section";
 
@@ -46,8 +43,7 @@ internal sealed class ReadingProgressTracker
     private int _lastProcessedPage = -1;
 
     /// <summary>Forgets the document: the next processed navigation is a fresh start for a new PDF.</summary>
-    public void Reset()
-    {
+    public void Reset() {
         _seenPages.Clear();
         _activeFilePath = string.Empty;
         _lastProcessedPage = -1;
@@ -63,8 +59,7 @@ internal sealed class ReadingProgressTracker
     /// more pages), so the current soundtrack queue no longer fits and should be cleared.
     /// </summary>
     /// <param name="isExplicitJump">True when the new context comes from an explicit jump within the same file.</param>
-    public bool BeginNavigation(PdfNavigationEvent nav, out bool isExplicitJump)
-    {
+    public bool BeginNavigation(PdfNavigationEvent nav, out bool isExplicitJump) {
         bool isDifferentFile = _activeFilePath.Length > 0 && !IsActiveFile(nav.FilePath);
 
         isExplicitJump = !nav.IsNewDocument
@@ -72,8 +67,7 @@ internal sealed class ReadingProgressTracker
             && nav.IsExplicitJump
             && IsFarFromLastProcessedPage(nav.PageIndex);
 
-        if (!nav.IsNewDocument && !isDifferentFile && !isExplicitJump)
-        {
+        if (!nav.IsNewDocument && !isDifferentFile && !isExplicitJump) {
             return false;
         }
 
@@ -95,8 +89,7 @@ internal sealed class ReadingProgressTracker
         PdfNavigationEvent nav,
         IReadOnlyList<int> windowIndices,
         bool forceFreshStart,
-        string? explicitReason)
-    {
+        string? explicitReason) {
         bool isDifferentFile = !IsActiveFile(nav.FilePath);
         bool isJump = !nav.IsNewDocument
             && !isDifferentFile
@@ -108,8 +101,7 @@ internal sealed class ReadingProgressTracker
             || _seenPages.Count == 0
             || isJump;
 
-        if (isFreshStart)
-        {
+        if (isFreshStart) {
             string reason = explicitReason
                 ?? _pendingFreshStartReason
                 ?? (isJump ? JumpReason : NewPdfReason);
@@ -127,10 +119,8 @@ internal sealed class ReadingProgressTracker
         _lastProcessedPage = nav.PageIndex;
 
         List<int> newPages = [];
-        foreach (int idx in windowIndices)
-        {
-            if (_seenPages.Add(idx))
-            {
+        foreach (int idx in windowIndices) {
+            if (_seenPages.Add(idx)) {
                 newPages.Add(idx);
             }
         }

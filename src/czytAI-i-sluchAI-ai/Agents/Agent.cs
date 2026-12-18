@@ -12,18 +12,16 @@ namespace czytAI_i_sluchAI_ai.Agents;
 /// Subclasses only decide how to talk to a model (<see cref="CompleteAsync"/>). The rest
 /// of the app works with this type and does not know which model or API is behind it.
 /// </remarks>
-public abstract class Agent
-{
+public abstract class Agent {
     // Upper bound of model calls per prompt, so a model that keeps calling tools cannot loop forever.
     private const int MaxToolIterations = 15;
 
     private readonly ISystemPromptProvider _systemPrompt;
 
-    protected Agent(IEnumerable<IAgentTool> tools, ISystemPromptProvider systemPrompt)
-    {
+    protected Agent(IEnumerable<IAgentTool> tools, ISystemPromptProvider systemPrompt) {
         ArgumentNullException.ThrowIfNull(tools);
 
-        Tools = tools.ToList();
+        Tools = [.. tools];
         _systemPrompt = systemPrompt ?? throw new ArgumentNullException(nameof(systemPrompt));
     }
 
@@ -40,26 +38,22 @@ public abstract class Agent
     /// Sends one prompt and returns the model's final answer.
     /// Every prompt starts a new conversation; earlier prompts are not remembered.
     /// </summary>
-    public async Task<string> SendAsync(string userPrompt, CancellationToken cancellationToken = default)
-    {
+    public async Task<string> SendAsync(string userPrompt, CancellationToken cancellationToken = default) {
         var conversation = new List<AgentMessage>
         {
             AgentMessage.System(_systemPrompt.GetSystemPrompt()),
             AgentMessage.User(userPrompt),
         };
 
-        for (int i = 0; i < MaxToolIterations; i++)
-        {
+        for (int i = 0; i < MaxToolIterations; i++) {
             var reply = await CompleteAsync(conversation, cancellationToken);
-            if (reply.ToolCalls.Count == 0)
-            {
+            if (reply.ToolCalls.Count == 0) {
                 return reply.Content ?? string.Empty;
             }
 
             // The model's message goes back unchanged, followed by one result per requested call.
             conversation.Add(reply);
-            foreach (var call in reply.ToolCalls)
-            {
+            foreach (var call in reply.ToolCalls) {
                 ToolCalled?.Invoke(call.Name);
                 string result = await ExecuteToolAsync(call, cancellationToken);
                 conversation.Add(AgentMessage.ToolResult(call, result));
@@ -75,20 +69,16 @@ public abstract class Agent
     /// </summary>
     protected abstract Task<AgentMessage> CompleteAsync(IReadOnlyList<AgentMessage> conversation, CancellationToken cancellationToken);
 
-    private async Task<string> ExecuteToolAsync(AgentToolCall call, CancellationToken cancellationToken)
-    {
+    private async Task<string> ExecuteToolAsync(AgentToolCall call, CancellationToken cancellationToken) {
         var tool = Tools.FirstOrDefault(t => t.Name == call.Name);
-        if (tool is null)
-        {
+        if (tool is null) {
             return $"Error: Tool '{call.Name}' not found.";
         }
 
-        try
-        {
+        try {
             return await tool.ExecuteAsync(call.Arguments, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
+        catch (Exception ex) when (ex is not OperationCanceledException) {
             // The error goes back to the model as the tool's result, so it can react to it
             // instead of the whole prompt failing.
             return $"Tool execution error: {ex.Message}";

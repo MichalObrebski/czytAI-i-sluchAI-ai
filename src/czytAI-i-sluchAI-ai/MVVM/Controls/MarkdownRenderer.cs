@@ -10,17 +10,14 @@ namespace czytAI_i_sluchAI_ai.MVVM.Controls;
 /// <summary>
 /// Lightweight pure-C# Markdown-to-WPF renderer for chat bubbles (no XAML clr-namespace needed).
 /// </summary>
-public static partial class MarkdownRenderer
-{
+public static partial class MarkdownRenderer {
     private static readonly FontFamily CodeFont = new("Consolas");
 
-    public static void RenderInto(Panel host, string? markdown)
-    {
+    public static void RenderInto(Panel host, string? markdown) {
         ArgumentNullException.ThrowIfNull(host);
         host.Children.Clear();
 
-        if (string.IsNullOrWhiteSpace(markdown))
-        {
+        if (string.IsNullOrWhiteSpace(markdown)) {
             return;
         }
 
@@ -29,10 +26,8 @@ public static partial class MarkdownRenderer
         var paragraphBuffer = new List<string>();
         bool isFirstBlock = true;
 
-        void FlushParagraph()
-        {
-            if (paragraphBuffer.Count == 0)
-            {
+        void FlushParagraph() {
+            if (paragraphBuffer.Count == 0) {
                 return;
             }
 
@@ -46,22 +41,18 @@ public static partial class MarkdownRenderer
             isFirstBlock = false;
         }
 
-        for (int i = 0; i < lines.Length; i++)
-        {
+        for (int i = 0; i < lines.Length; i++) {
             string line = lines[i];
             string trimmed = line.Trim();
 
-            if (trimmed.Length == 0)
-            {
+            if (trimmed.Length == 0) {
                 FlushParagraph();
                 continue;
             }
 
-            if (trimmed is "---" or "***" or "___")
-            {
+            if (trimmed is "---" or "***" or "___") {
                 FlushParagraph();
-                var rule = new Border
-                {
+                var rule = new Border {
                     Height = 1,
                     Margin = isFirstBlock ? new Thickness(0, 2, 0, 2) : new Thickness(0, 8, 0, 4),
                     SnapsToDevicePixels = true
@@ -72,11 +63,9 @@ public static partial class MarkdownRenderer
                 continue;
             }
 
-            if (TryParseHeading(trimmed, out int level, out string headingText))
-            {
+            if (TryParseHeading(trimmed, out int level, out string headingText)) {
                 FlushParagraph();
-                double fontSize = level switch
-                {
+                double fontSize = level switch {
                     1 => 14.0,
                     2 => 13.5,
                     _ => 13.0
@@ -90,32 +79,26 @@ public static partial class MarkdownRenderer
                 continue;
             }
 
-            if (trimmed.StartsWith("> ", StringComparison.Ordinal) || trimmed == ">")
-            {
+            if (trimmed.StartsWith("> ", StringComparison.Ordinal) || trimmed == ">") {
                 FlushParagraph();
                 var quoteLines = new List<string>();
-                while (i < lines.Length)
-                {
+                while (i < lines.Length) {
                     string q = lines[i].Trim();
-                    if (q.StartsWith("> ", StringComparison.Ordinal))
-                    {
+                    if (q.StartsWith("> ", StringComparison.Ordinal)) {
                         quoteLines.Add(q[2..]);
                         i++;
                     }
-                    else if (q == ">")
-                    {
+                    else if (q == ">") {
                         quoteLines.Add(string.Empty);
                         i++;
                     }
-                    else
-                    {
+                    else {
                         i--;
                         break;
                     }
                 }
 
-                var quoteBorder = new Border
-                {
+                var quoteBorder = new Border {
                     BorderThickness = new Thickness(2, 0, 0, 0),
                     Padding = new Thickness(8, 2, 2, 2),
                     Margin = isFirstBlock ? new Thickness(0, 2, 0, 2) : new Thickness(0, 6, 0, 2)
@@ -133,19 +116,16 @@ public static partial class MarkdownRenderer
                 continue;
             }
 
-            if (TryParseListItem(trimmed, out string marker, out string itemText))
-            {
+            if (TryParseListItem(trimmed, out string marker, out string itemText)) {
                 FlushParagraph();
 
-                var grid = new Grid
-                {
+                var grid = new Grid {
                     Margin = isFirstBlock ? new Thickness(0, 2, 0, 0) : new Thickness(0, 4, 0, 0)
                 };
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-                var markerBlock = new TextBlock
-                {
+                var markerBlock = new TextBlock {
                     Text = marker,
                     FontSize = 12.5,
                     FontWeight = FontWeights.SemiBold,
@@ -173,26 +153,22 @@ public static partial class MarkdownRenderer
         FlushParagraph();
     }
 
-    private static TextBlock CreateWrappedTextBlock(double fontSize, double lineHeight) => new()
-    {
+    private static TextBlock CreateWrappedTextBlock(double fontSize, double lineHeight) => new() {
         FontSize = fontSize,
         LineHeight = lineHeight,
         TextWrapping = TextWrapping.Wrap
     };
 
-    private static bool TryParseHeading(string line, out int level, out string text)
-    {
+    private static bool TryParseHeading(string line, out int level, out string text) {
         level = 0;
         text = string.Empty;
 
         int hashes = 0;
-        while (hashes < line.Length && hashes < 4 && line[hashes] == '#')
-        {
+        while (hashes < line.Length && hashes < 4 && line[hashes] == '#') {
             hashes++;
         }
 
-        if (hashes is >= 1 and <= 3 && hashes < line.Length && line[hashes] == ' ')
-        {
+        if (hashes is >= 1 and <= 3 && hashes < line.Length && line[hashes] == ' ') {
             level = hashes;
             text = line[(hashes + 1)..].Trim();
             return text.Length > 0;
@@ -201,20 +177,17 @@ public static partial class MarkdownRenderer
         return false;
     }
 
-    private static bool TryParseListItem(string line, out string marker, out string text)
-    {
+    private static bool TryParseListItem(string line, out string marker, out string text) {
         if (line.StartsWith("- ", StringComparison.Ordinal)
             || line.StartsWith("* ", StringComparison.Ordinal)
-            || line.StartsWith("• ", StringComparison.Ordinal))
-        {
+            || line.StartsWith("• ", StringComparison.Ordinal)) {
             marker = "•";
             text = line[2..].TrimStart();
             return true;
         }
 
         Match ordered = OrderedListRegex().Match(line);
-        if (ordered.Success)
-        {
+        if (ordered.Success) {
             marker = ordered.Groups[1].Value + ".";
             text = ordered.Groups[2].Value.TrimStart();
             return true;
@@ -225,78 +198,61 @@ public static partial class MarkdownRenderer
         return false;
     }
 
-    private static void AppendInlines(InlineCollection inlines, string text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
+    private static void AppendInlines(InlineCollection inlines, string text) {
+        if (string.IsNullOrEmpty(text)) {
             return;
         }
 
         int pos = 0;
-        foreach (Match match in InlineTokenRegex().Matches(text))
-        {
-            if (match.Index < pos)
-            {
+        foreach (Match match in InlineTokenRegex().Matches(text)) {
+            if (match.Index < pos) {
                 continue;
             }
 
-            if (match.Index > pos)
-            {
+            if (match.Index > pos) {
                 inlines.Add(new Run(text[pos..match.Index]));
             }
 
-            if (match.Groups["code"].Success)
-            {
-                var codeRun = new Run($" {match.Groups["code"].Value} ")
-                {
+            if (match.Groups["code"].Success) {
+                var codeRun = new Run($" {match.Groups["code"].Value} ") {
                     FontFamily = CodeFont,
                     FontSize = 11.5
                 };
                 codeRun.SetResourceReference(TextElement.BackgroundProperty, "CardBackgroundBrush");
                 inlines.Add(codeRun);
             }
-            else if (match.Groups["bold"].Success)
-            {
-                var boldRun = new Run(match.Groups["bold"].Value)
-                {
+            else if (match.Groups["bold"].Success) {
+                var boldRun = new Run(match.Groups["bold"].Value) {
                     FontWeight = FontWeights.SemiBold
                 };
                 inlines.Add(boldRun);
             }
-            else if (match.Groups["bold2"].Success)
-            {
-                var boldRun = new Run(match.Groups["bold2"].Value)
-                {
+            else if (match.Groups["bold2"].Success) {
+                var boldRun = new Run(match.Groups["bold2"].Value) {
                     FontWeight = FontWeights.SemiBold
                 };
                 inlines.Add(boldRun);
             }
-            else if (match.Groups["italic"].Success)
-            {
-                var italicRun = new Run(match.Groups["italic"].Value)
-                {
+            else if (match.Groups["italic"].Success) {
+                var italicRun = new Run(match.Groups["italic"].Value) {
                     FontStyle = FontStyles.Italic
                 };
                 inlines.Add(italicRun);
             }
-            else if (match.Groups["italic2"].Success)
-            {
-                var italicRun = new Run(match.Groups["italic2"].Value)
-                {
+            else if (match.Groups["italic2"].Success) {
+                var italicRun = new Run(match.Groups["italic2"].Value) {
                     FontStyle = FontStyles.Italic
                 };
                 inlines.Add(italicRun);
             }
-            else
-            {
+            else {
                 inlines.Add(new Run(match.Value));
             }
 
             pos = match.Index + match.Length;
         }
 
-        if (pos < text.Length)
-        {
+        if (pos < text.Length) {
             inlines.Add(new Run(text[pos..]));
         }
     }

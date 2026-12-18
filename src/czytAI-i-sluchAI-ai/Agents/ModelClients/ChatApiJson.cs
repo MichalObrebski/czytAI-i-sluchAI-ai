@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
+
 using czytAI_i_sluchAI_ai.Agents.Messages;
 
 namespace czytAI_i_sluchAI_ai.Agents.ModelClients;
@@ -11,20 +12,17 @@ namespace czytAI_i_sluchAI_ai.Agents.ModelClients;
 /// many others): the same tool declarations, the same shape of the model's reply.
 /// Adapters still build their own messages, because the APIs differ in the details.
 /// </summary>
-internal static class ChatApiJson
-{
+internal static class ChatApiJson {
     /// <summary>Tool declarations in the "function" format.</summary>
     public static object[] DeclareTools(IReadOnlyList<IAgentTool> tools) =>
-        tools.Select(tool => (object)new
-        {
+        [.. tools.Select(tool => (object)new {
             type = "function",
-            function = new
-            {
+            function = new {
                 name = tool.Name,
                 description = tool.Description,
                 parameters = tool.ParametersSchema,
             },
-        }).ToArray();
+        })];
 
     /// <summary>
     /// Sends the request body as JSON and returns the parsed response.
@@ -38,37 +36,30 @@ internal static class ChatApiJson
         string endpoint,
         object body,
         string? bearerToken,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = JsonContent.Create(body) };
-        if (bearerToken is not null)
-        {
+        if (bearerToken is not null) {
             // Set per request rather than on the shared HttpClient, which other APIs use too.
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearerToken);
         }
 
         HttpResponseMessage response;
-        try
-        {
+        try {
             response = await httpClient.SendAsync(request, cancellationToken);
         }
-        catch (HttpRequestException ex)
-        {
+        catch (HttpRequestException ex) {
             throw new HttpRequestException($"Could not reach {apiName} at {endpoint}. {ex.Message}", ex);
         }
 
-        using (response)
-        {
+        using (response) {
             string responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (IsModelUnavailable(response.StatusCode))
-            {
+            if (IsModelUnavailable(response.StatusCode)) {
                 throw new ModelUnavailableException(
                     $"{apiName} returned {(int)response.StatusCode} ({response.StatusCode}): {responseBody}",
                     SuggestCooldown(response, responseBody));
             }
 
-            if (!response.IsSuccessStatusCode)
-            {
+            if (!response.IsSuccessStatusCode) {
                 throw new HttpRequestException($"{apiName} request failed ({(int)response.StatusCode}): {responseBody}");
             }
 
@@ -90,20 +81,16 @@ internal static class ChatApiJson
     /// estimate. A daily quota resets much later than a per-minute one, and a model the API
     /// does not know (404) will not appear soon.
     /// </summary>
-    private static TimeSpan SuggestCooldown(HttpResponseMessage response, string responseBody)
-    {
-        if (response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero)
-        {
+    private static TimeSpan SuggestCooldown(HttpResponseMessage response, string responseBody) {
+        if (response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero) {
             return delta;
         }
 
-        if (response.Headers.RetryAfter?.Date is { } retryDate && retryDate > DateTimeOffset.UtcNow)
-        {
+        if (response.Headers.RetryAfter?.Date is { } retryDate && retryDate > DateTimeOffset.UtcNow) {
             return retryDate - DateTimeOffset.UtcNow;
         }
 
-        if (response.StatusCode == HttpStatusCode.TooManyRequests)
-        {
+        if (response.StatusCode == HttpStatusCode.TooManyRequests) {
             bool looksLikeDailyLimit =
                 responseBody.Contains("PerDay", StringComparison.OrdinalIgnoreCase)
                 || responseBody.Contains("per_day", StringComparison.OrdinalIgnoreCase)
@@ -122,17 +109,14 @@ internal static class ChatApiJson
     /// The original message is kept in <see cref="AgentMessage.ProviderState"/> for adapters
     /// that must send it back unchanged.
     /// </summary>
-    public static AgentMessage ReadAssistantMessage(JsonElement message)
-    {
+    public static AgentMessage ReadAssistantMessage(JsonElement message) {
         string? content = message.TryGetProperty("content", out var contentElement) && contentElement.ValueKind == JsonValueKind.String
             ? contentElement.GetString()
             : null;
 
         var toolCalls = new List<AgentToolCall>();
-        if (message.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var call in calls.EnumerateArray())
-            {
+        if (message.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array) {
+            foreach (var call in calls.EnumerateArray()) {
                 var function = call.GetProperty("function");
 
                 // Some APIs (such as older Ollama versions) give calls no id; a generated one
@@ -148,8 +132,7 @@ internal static class ChatApiJson
             }
         }
 
-        return new AgentMessage(AgentRole.Assistant, content)
-        {
+        return new AgentMessage(AgentRole.Assistant, content) {
             ToolCalls = toolCalls,
             ProviderState = message,
         };

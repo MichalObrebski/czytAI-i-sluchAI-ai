@@ -1,15 +1,13 @@
 namespace czytAI_i_sluchAI_ai.PdfReader.Models;
 
-public sealed class RecentFileEntry
-{
+public sealed class RecentFileEntry {
     public string FilePath { get; set; } = string.Empty;
     public int LastPageIndex { get; set; }
     public double LastZoom { get; set; } = 1.0;
     public DateTime LastOpenedUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class AppState
-{
+public sealed class AppState {
     public bool IsDarkTheme { get; set; }
     public bool IsNightReadingMode { get; set; }
     public bool IsSidebarOpen { get; set; } = true;

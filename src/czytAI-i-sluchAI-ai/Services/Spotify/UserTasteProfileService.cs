@@ -3,10 +3,12 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using czytAI_i_sluchAI_ai.Agents;
 using czytAI_i_sluchAI_ai.Agents.Messages;
 using czytAI_i_sluchAI_ai.Agents.ModelClients;
 using czytAI_i_sluchAI_ai.Services.LocalCatalog;
+
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -15,8 +17,7 @@ namespace czytAI_i_sluchAI_ai.Services.Spotify;
 /// <summary>
 /// Controls how strongly the listener's Spotify history shapes soundtrack curation.
 /// </summary>
-public enum PersonalizationStrength
-{
+public enum PersonalizationStrength {
     Off,
     Subtle,
     Balanced,
@@ -27,8 +28,7 @@ public enum PersonalizationStrength
 /// Builds and caches a reading-oriented music taste profile from the user's Spotify listening
 /// history, playlists, local catalog matches, and in-session reading feedback.
 /// </summary>
-public sealed class UserTasteProfileService
-{
+public sealed class UserTasteProfileService {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(24);
     private const int MaxSkippedTrackIds = 100;
 
@@ -47,9 +47,9 @@ public sealed class UserTasteProfileService
     private readonly string _storagePath;
     private readonly ILogger<UserTasteProfileService> _logger;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
-    private UserTasteProfileData _data;
+    private readonly UserTasteProfileData _data;
     private PersonalizationStrength _strength;
     private bool _instrumentalOnly;
 
@@ -60,8 +60,7 @@ public sealed class UserTasteProfileService
         string? storagePath = null,
         ILogger<UserTasteProfileService>? logger = null,
         PersonalizationStrength initialStrength = PersonalizationStrength.Balanced,
-        bool initialInstrumentalOnly = false)
-    {
+        bool initialInstrumentalOnly = false) {
         _spotify = spotify ?? throw new ArgumentNullException(nameof(spotify));
         _catalog = catalog;
         _modelClient = modelClient;
@@ -82,46 +81,37 @@ public sealed class UserTasteProfileService
 
     public event Action? ProfileUpdated;
 
-    public bool InstrumentalOnly
-    {
+    public bool InstrumentalOnly {
         get { lock (_lock) return _instrumentalOnly; }
-        set
-        {
+        set {
             bool changed;
-            lock (_lock)
-            {
+            lock (_lock) {
                 changed = _instrumentalOnly != value;
                 _instrumentalOnly = value;
             }
 
-            if (changed)
-            {
+            if (changed) {
                 InstrumentalOnlyChanged?.Invoke();
             }
         }
     }
 
-    public PersonalizationStrength Strength
-    {
+    public PersonalizationStrength Strength {
         get { lock (_lock) return _strength; }
-        set
-        {
+        set {
             bool changed;
-            lock (_lock)
-            {
+            lock (_lock) {
                 changed = _strength != value;
                 _strength = value;
             }
 
-            if (changed)
-            {
+            if (changed) {
                 StrengthChanged?.Invoke();
             }
         }
     }
 
-    public double GetCatalogPersonalizationWeight() => Strength switch
-    {
+    public double GetCatalogPersonalizationWeight() => Strength switch {
         PersonalizationStrength.Off => 0.0,
         PersonalizationStrength.Subtle => 0.4,
         PersonalizationStrength.Balanced => 1.0,
@@ -131,33 +121,24 @@ public sealed class UserTasteProfileService
 
     public static PersonalizationStrength ParseStrength(
         string? value,
-        PersonalizationStrength fallback = PersonalizationStrength.Balanced)
-    {
-        if (!string.IsNullOrWhiteSpace(value)
-            && Enum.TryParse<PersonalizationStrength>(value.Trim(), ignoreCase: true, out var parsed))
-        {
-            return parsed;
-        }
-
-        return fallback;
+        PersonalizationStrength fallback = PersonalizationStrength.Balanced) {
+        return !string.IsNullOrWhiteSpace(value)
+            && Enum.TryParse<PersonalizationStrength>(value.Trim(), ignoreCase: true, out var parsed)
+            ? parsed
+            : fallback;
     }
 
-    public float? PreferredAcousticness
-    {
+    public float? PreferredAcousticness {
         get { lock (_lock) return _data.PreferredAcousticness; }
     }
 
-    public async Task<bool> RefreshIfStaleAsync(CancellationToken cancellationToken = default, bool force = false)
-    {
+    public async Task<bool> RefreshIfStaleAsync(CancellationToken cancellationToken = default, bool force = false) {
         await _refreshLock.WaitAsync(cancellationToken);
-        try
-        {
-            lock (_lock)
-            {
+        try {
+            lock (_lock) {
                 if (!force
                     && _data.LastSpotifySyncUtc > DateTimeOffset.UtcNow - RefreshInterval
-                    && _data.TopArtists.Count > 0)
-                {
+                    && _data.TopArtists.Count > 0) {
                     return true;
                 }
             }
@@ -206,15 +187,12 @@ public sealed class UserTasteProfileService
             var seenArtists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var genreCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (SpotifyArtistProfile artist in shortTopArtists.Concat(mediumTopArtists))
-            {
-                if (seenArtists.Add(artist.Name) && mergedArtists.Count < 25)
-                {
+            foreach (SpotifyArtistProfile artist in shortTopArtists.Concat(mediumTopArtists)) {
+                if (seenArtists.Add(artist.Name) && mergedArtists.Count < 25) {
                     mergedArtists.Add(artist.Name);
                 }
 
-                foreach (string genre in artist.Genres)
-                {
+                foreach (string genre in artist.Genres) {
                     genreCounts[genre] = genreCounts.GetValueOrDefault(genre) + 1;
                 }
             }
@@ -222,15 +200,12 @@ public sealed class UserTasteProfileService
             var allTracks = topTracks.Concat(recentTracks).Concat(savedTracks).ToList();
             var trackIds = new List<string>();
             var seenTrackIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (SpotifyTrack track in allTracks)
-            {
-                if (seenTrackIds.Add(track.Id))
-                {
+            foreach (SpotifyTrack track in allTracks) {
+                if (seenTrackIds.Add(track.Id)) {
                     trackIds.Add(track.Id);
                 }
 
-                if (track.PrimaryArtist.Length > 0 && seenArtists.Add(track.PrimaryArtist) && mergedArtists.Count < 25)
-                {
+                if (track.PrimaryArtist.Length > 0 && seenArtists.Add(track.PrimaryArtist) && mergedArtists.Count < 25) {
                     mergedArtists.Add(track.PrimaryArtist);
                 }
             }
@@ -249,8 +224,7 @@ public sealed class UserTasteProfileService
                 .Take(10)
                 .ToList();
 
-            if (mergedArtists.Count == 0 && trackIds.Count == 0 && readingPlaylists.Count == 0)
-            {
+            if (mergedArtists.Count == 0 && trackIds.Count == 0 && readingPlaylists.Count == 0) {
                 _logger.LogWarning("Spotify taste profile sync returned no accessible usage data; keeping existing profile.");
                 return false;
             }
@@ -270,8 +244,7 @@ public sealed class UserTasteProfileService
                 readingPlaylists,
                 cancellationToken);
 
-            lock (_lock)
-            {
+            lock (_lock) {
                 _data.LastSpotifySyncUtc = DateTimeOffset.UtcNow;
                 _data.TopArtists = mergedArtists;
                 _data.SpotifyGenres = spotifyGenres;
@@ -291,38 +264,31 @@ public sealed class UserTasteProfileService
             ProfileUpdated?.Invoke();
             return true;
         }
-        catch (OperationCanceledException)
-        {
+        catch (OperationCanceledException) {
             // App shutting down or refresh cancelled.
             return false;
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "Spotify taste profile sync failed; continuing with cached profile.");
             return false;
         }
-        finally
-        {
+        finally {
             _refreshLock.Release();
         }
     }
 
-    public void RecordPositiveListen(SpotifyTrack track)
-    {
+    public void RecordPositiveListen(SpotifyTrack track) {
         ArgumentNullException.ThrowIfNull(track);
         string artist = track.PrimaryArtist;
         string normalizedId = SpotifyTrack.NormalizeId(track.Id);
 
-        lock (_lock)
-        {
-            if (artist.Length > 0)
-            {
+        lock (_lock) {
+            if (artist.Length > 0) {
                 int current = _data.ArtistFeedbackScore.GetValueOrDefault(artist);
                 _data.ArtistFeedbackScore[artist] = Math.Clamp(current + 1, -10, 10);
             }
 
-            if (normalizedId.Length > 0)
-            {
+            if (normalizedId.Length > 0) {
                 _data.SkippedTrackIds.RemoveAll(id => string.Equals(id, normalizedId, StringComparison.Ordinal));
             }
 
@@ -332,26 +298,21 @@ public sealed class UserTasteProfileService
         ProfileUpdated?.Invoke();
     }
 
-    public void RecordEarlySkip(SpotifyTrack track)
-    {
+    public void RecordEarlySkip(SpotifyTrack track) {
         ArgumentNullException.ThrowIfNull(track);
         string artist = track.PrimaryArtist;
         string normalizedId = SpotifyTrack.NormalizeId(track.Id);
 
-        lock (_lock)
-        {
-            if (artist.Length > 0)
-            {
+        lock (_lock) {
+            if (artist.Length > 0) {
                 int current = _data.ArtistFeedbackScore.GetValueOrDefault(artist);
                 _data.ArtistFeedbackScore[artist] = Math.Clamp(current - 2, -10, 10);
             }
 
-            if (normalizedId.Length > 0)
-            {
+            if (normalizedId.Length > 0) {
                 _data.SkippedTrackIds.RemoveAll(id => string.Equals(id, normalizedId, StringComparison.Ordinal));
                 _data.SkippedTrackIds.Insert(0, normalizedId);
-                if (_data.SkippedTrackIds.Count > MaxSkippedTrackIds)
-                {
+                if (_data.SkippedTrackIds.Count > MaxSkippedTrackIds) {
                     _data.SkippedTrackIds.RemoveRange(MaxSkippedTrackIds, _data.SkippedTrackIds.Count - MaxSkippedTrackIds);
                 }
             }
@@ -362,12 +323,10 @@ public sealed class UserTasteProfileService
         ProfileUpdated?.Invoke();
     }
 
-    public (int SkippedTracksCleared, int ArtistScoresCleared) ClearSessionFeedback()
-    {
+    public (int SkippedTracksCleared, int ArtistScoresCleared) ClearSessionFeedback() {
         int skippedCount;
         int artistCount;
-        lock (_lock)
-        {
+        lock (_lock) {
             skippedCount = _data.SkippedTrackIds.Count;
             artistCount = _data.ArtistFeedbackScore.Count;
             _data.SkippedTrackIds.Clear();
@@ -383,12 +342,9 @@ public sealed class UserTasteProfileService
         return (skippedCount, artistCount);
     }
 
-    public string GetSyncStatusSummary()
-    {
-        lock (_lock)
-        {
-            if (_data.LastSpotifySyncUtc == default || _data.TopArtists.Count == 0)
-            {
+    public string GetSyncStatusSummary() {
+        lock (_lock) {
+            if (_data.LastSpotifySyncUtc == default || _data.TopArtists.Count == 0) {
                 return "Spotify taste not synced yet";
             }
 
@@ -403,14 +359,10 @@ public sealed class UserTasteProfileService
         }
     }
 
-    public string? FormatInstrumentalConstraint()
-    {
-        if (!InstrumentalOnly)
-        {
-            return null;
-        }
-
-        return """
+    public string? FormatInstrumentalConstraint() {
+        return !InstrumentalOnly
+            ? null
+            : """
             INSTRUMENTAL-ONLY MODE (STRICT):
             - Choose ONLY instrumental, lyric-free tracks (no sung vocals, no rap, no spoken-word lyrics).
             - Always pass instrumentalness >= 0.85 to search_local_catalog.
@@ -418,10 +370,8 @@ public sealed class UserTasteProfileService
             """;
     }
 
-    public IReadOnlySet<string> GetPreferredGenres()
-    {
-        lock (_lock)
-        {
+    public IReadOnlySet<string> GetPreferredGenres() {
+        lock (_lock) {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             set.UnionWith(_data.CatalogGenres);
             set.UnionWith(_data.SpotifyGenres);
@@ -429,17 +379,13 @@ public sealed class UserTasteProfileService
         }
     }
 
-    public IReadOnlySet<string> GetPreferredArtists()
-    {
-        lock (_lock)
-        {
+    public IReadOnlySet<string> GetPreferredArtists() {
+        lock (_lock) {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             set.UnionWith(_data.MatchedCatalogArtists);
             set.UnionWith(_data.TopArtists);
-            foreach (var (artist, score) in _data.ArtistFeedbackScore)
-            {
-                if (score >= 2)
-                {
+            foreach (var (artist, score) in _data.ArtistFeedbackScore) {
+                if (score >= 2) {
                     set.Add(artist);
                 }
             }
@@ -448,15 +394,11 @@ public sealed class UserTasteProfileService
         }
     }
 
-    public IReadOnlySet<string> GetDislikedArtists()
-    {
-        lock (_lock)
-        {
+    public IReadOnlySet<string> GetDislikedArtists() {
+        lock (_lock) {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (artist, score) in _data.ArtistFeedbackScore)
-            {
-                if (score <= -2)
-                {
+            foreach (var (artist, score) in _data.ArtistFeedbackScore) {
+                if (score <= -2) {
                     set.Add(artist);
                 }
             }
@@ -465,20 +407,15 @@ public sealed class UserTasteProfileService
         }
     }
 
-    public IReadOnlySet<string> GetDislikedTrackIds()
-    {
-        lock (_lock)
-        {
+    public IReadOnlySet<string> GetDislikedTrackIds() {
+        lock (_lock) {
             return _data.SkippedTrackIds.ToHashSet(StringComparer.Ordinal);
         }
     }
 
-    public string? FormatPromptContext()
-    {
-        lock (_lock)
-        {
-            if (_strength == PersonalizationStrength.Off)
-            {
+    public string? FormatPromptContext() {
+        lock (_lock) {
+            if (_strength == PersonalizationStrength.Off) {
                 return null;
             }
 
@@ -502,14 +439,12 @@ public sealed class UserTasteProfileService
                 || likedReadingArtists.Count > 0
                 || skippedReadingArtists.Count > 0;
 
-            if (!hasAnyData)
-            {
+            if (!hasAnyData) {
                 return null;
             }
 
             var sb = new StringBuilder();
-            switch (_strength)
-            {
+            switch (_strength) {
                 case PersonalizationStrength.Subtle:
                     sb.AppendLine("USER MUSIC TASTE PROFILE (Personalization: Subtle — scene fit always wins; gentle tie-breaker):");
                     sb.AppendLine("- Directive: Prioritize scene authenticity above all; use this profile only as a light tie-breaker among equally fitting tracks.");
@@ -527,44 +462,36 @@ public sealed class UserTasteProfileService
                     break;
             }
 
-            if (!string.IsNullOrWhiteSpace(_data.TasteSummary))
-            {
+            if (!string.IsNullOrWhiteSpace(_data.TasteSummary)) {
                 sb.AppendLine($"- Sonic DNA: {_data.TasteSummary}");
             }
 
-            int topArtistsLimit = _strength switch
-            {
+            int topArtistsLimit = _strength switch {
                 PersonalizationStrength.Subtle => 10,
                 PersonalizationStrength.Strong => 20,
                 _ => 15
             };
-            if (_data.TopArtists.Count > 0)
-            {
+            if (_data.TopArtists.Count > 0) {
                 sb.AppendLine($"- Top Spotify artists: {string.Join(", ", _data.TopArtists.Take(topArtistsLimit))}");
             }
 
-            if (_strength == PersonalizationStrength.Strong && _data.MatchedCatalogArtists.Count > 0)
-            {
+            if (_strength == PersonalizationStrength.Strong && _data.MatchedCatalogArtists.Count > 0) {
                 sb.AppendLine($"- Matched catalog artists: {string.Join(", ", _data.MatchedCatalogArtists.Take(15))}");
             }
 
-            if (_strength is PersonalizationStrength.Balanced or PersonalizationStrength.Strong && _data.CatalogGenres.Count > 0)
-            {
+            if (_strength is PersonalizationStrength.Balanced or PersonalizationStrength.Strong && _data.CatalogGenres.Count > 0) {
                 sb.AppendLine($"- Preferred catalog genres: {string.Join(", ", _data.CatalogGenres)}");
             }
 
-            if (_data.ReadingPlaylists.Count > 0)
-            {
+            if (_data.ReadingPlaylists.Count > 0) {
                 sb.AppendLine($"- Reading/focus playlists: {string.Join(", ", _data.ReadingPlaylists)}");
             }
 
-            if (likedReadingArtists.Count > 0)
-            {
+            if (likedReadingArtists.Count > 0) {
                 sb.AppendLine($"- Enjoyed while reading: {string.Join(", ", likedReadingArtists)}");
             }
 
-            if (skippedReadingArtists.Count > 0)
-            {
+            if (skippedReadingArtists.Count > 0) {
                 sb.AppendLine($"- Skipped early while reading (avoid): {string.Join(", ", skippedReadingArtists)}");
             }
 
@@ -575,18 +502,14 @@ public sealed class UserTasteProfileService
     private async Task<IReadOnlyList<T>> SafeFetchAsync<T>(
         Func<Task<IReadOnlyList<T>>> fetch,
         string endpointName,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
+        CancellationToken cancellationToken) {
+        try {
             return await fetch();
         }
-        catch (OperationCanceledException)
-        {
+        catch (OperationCanceledException) {
             throw;
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "Spotify taste fetch failed for {Endpoint}.", endpointName);
             return [];
         }
@@ -597,29 +520,23 @@ public sealed class UserTasteProfileService
         IReadOnlyList<string> spotifyGenres,
         IReadOnlyList<string> catalogGenres,
         IReadOnlyList<string> readingPlaylists,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         string fallback = BuildFallbackSummary(topArtists, spotifyGenres, catalogGenres, readingPlaylists);
-        if (_modelClient is null)
-        {
+        if (_modelClient is null) {
             return fallback;
         }
 
         var prompt = new StringBuilder();
-        if (topArtists.Count > 0)
-        {
+        if (topArtists.Count > 0) {
             prompt.AppendLine($"Top Spotify artists: {string.Join(", ", topArtists.Take(20))}");
         }
-        if (spotifyGenres.Count > 0)
-        {
+        if (spotifyGenres.Count > 0) {
             prompt.AppendLine($"Spotify genres: {string.Join(", ", spotifyGenres)}");
         }
-        if (catalogGenres.Count > 0)
-        {
+        if (catalogGenres.Count > 0) {
             prompt.AppendLine($"Matched instrumental/catalog genres: {string.Join(", ", catalogGenres)}");
         }
-        if (readingPlaylists.Count > 0)
-        {
+        if (readingPlaylists.Count > 0) {
             prompt.AppendLine($"Reading/focus playlist titles: {string.Join(", ", readingPlaylists)}");
         }
 
@@ -632,26 +549,20 @@ public sealed class UserTasteProfileService
             AgentMessage.User(prompt.ToString())
         };
 
-        foreach (string model in CloudAgent.Models)
-        {
-            try
-            {
+        foreach (string model in CloudAgent.Models) {
+            try {
                 AgentMessage reply = await _modelClient.CompleteAsync(model, conversation, tools: [], cancellationToken);
-                if (!string.IsNullOrWhiteSpace(reply.Content))
-                {
+                if (!string.IsNullOrWhiteSpace(reply.Content)) {
                     return reply.Content.Trim();
                 }
             }
-            catch (ModelUnavailableException)
-            {
+            catch (ModelUnavailableException) {
                 // Try next fallback model.
             }
-            catch (OperationCanceledException)
-            {
+            catch (OperationCanceledException) {
                 throw;
             }
-            catch (Exception ex)
-            {
+            catch (Exception ex) {
                 _logger.LogWarning(ex, "Failed to distill Spotify taste summary with model {Model}.", model);
                 break;
             }
@@ -664,39 +575,31 @@ public sealed class UserTasteProfileService
         IReadOnlyList<string> topArtists,
         IReadOnlyList<string> spotifyGenres,
         IReadOnlyList<string> catalogGenres,
-        IReadOnlyList<string> readingPlaylists)
-    {
+        IReadOnlyList<string> readingPlaylists) {
         var parts = new List<string>();
         var genres = catalogGenres.Count > 0 ? catalogGenres : spotifyGenres;
-        if (genres.Count > 0)
-        {
+        if (genres.Count > 0) {
             parts.Add($"Gravitates toward {string.Join(", ", genres.Take(5))} textures");
         }
-        if (topArtists.Count > 0)
-        {
+        if (topArtists.Count > 0) {
             parts.Add($"with affinity for artists such as {string.Join(", ", topArtists.Take(4))}");
         }
-        if (readingPlaylists.Count > 0)
-        {
+        if (readingPlaylists.Count > 0) {
             parts.Add($"and maintains focus playlists like {string.Join(", ", readingPlaylists.Take(3))}");
         }
 
         return parts.Count > 0 ? string.Join(" ", parts) + "." : string.Empty;
     }
 
-    private UserTasteProfileData LoadData()
-    {
-        try
-        {
-            if (!File.Exists(_storagePath))
-            {
+    private UserTasteProfileData LoadData() {
+        try {
+            if (!File.Exists(_storagePath)) {
                 return CreateEmptyData();
             }
 
             string json = File.ReadAllText(_storagePath);
             UserTasteProfileData? loaded = JsonSerializer.Deserialize<UserTasteProfileData>(json, JsonOptions);
-            if (loaded is null)
-            {
+            if (loaded is null) {
                 return CreateEmptyData();
             }
 
@@ -712,39 +615,32 @@ public sealed class UserTasteProfileService
                 : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             return loaded;
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "Could not load taste profile from {Path}; starting fresh.", _storagePath);
             return CreateEmptyData();
         }
     }
 
-    private void SaveDataLocked()
-    {
-        try
-        {
+    private void SaveDataLocked() {
+        try {
             string? dir = Path.GetDirectoryName(_storagePath);
-            if (!string.IsNullOrEmpty(dir))
-            {
+            if (!string.IsNullOrEmpty(dir)) {
                 Directory.CreateDirectory(dir);
             }
 
             string json = JsonSerializer.Serialize(_data, JsonOptions);
             File.WriteAllText(_storagePath, json);
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "Could not save taste profile to {Path}.", _storagePath);
         }
     }
 
-    private static UserTasteProfileData CreateEmptyData() => new()
-    {
+    private static UserTasteProfileData CreateEmptyData() => new() {
         ArtistFeedbackScore = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     };
 
-    private sealed class UserTasteProfileData
-    {
+    private sealed class UserTasteProfileData {
         [JsonPropertyName("last_spotify_sync_utc")]
         public DateTimeOffset LastSpotifySyncUtc { get; set; }
 

@@ -15,8 +15,7 @@ namespace czytAI_i_sluchAI_ai.Agents.ModelClients;
 /// ship one) and wrap it in <see cref="MicrosoftAIChatModelClient"/>.</item>
 /// </list>
 /// </remarks>
-public interface IChatModelClient
-{
+public interface IChatModelClient {
     /// <summary>Name of the API, for display, such as "Gemini".</summary>
     string ProviderName { get; }
 

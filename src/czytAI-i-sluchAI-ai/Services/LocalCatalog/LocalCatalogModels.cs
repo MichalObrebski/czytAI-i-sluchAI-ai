@@ -55,8 +55,7 @@ public sealed record LocalCatalogQuery(
     IReadOnlySet<string>? DislikedArtists = null,
     float? PreferredAcousticness = null,
     double PersonalizationWeight = 0.0,
-    bool InstrumentalOnly = false)
-{
+    bool InstrumentalOnly = false) {
     /// <summary>Fewest tracks a search returns.</summary>
     public const int MinResultLimit = 1;
 

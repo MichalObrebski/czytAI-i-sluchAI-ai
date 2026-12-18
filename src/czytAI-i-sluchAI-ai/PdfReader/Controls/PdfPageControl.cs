@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+
 using czytAI_i_sluchAI_ai.PdfReader.Models;
 using czytAI_i_sluchAI_ai.PdfReader.Services;
 
@@ -13,8 +14,7 @@ namespace czytAI_i_sluchAI_ai.PdfReader.Controls;
 /// High-performance WPF page surface that draws the rendered PDF bitmap,
 /// search highlight overlays, and interactive text selection / clickable links.
 /// </summary>
-public sealed class PdfPageControl : FrameworkElement
-{
+public sealed class PdfPageControl : FrameworkElement {
     private static readonly Brush LightPaperBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 255, 255)));
     private static readonly Brush DarkPaperBrush = Freeze(new SolidColorBrush(Color.FromRgb(28, 30, 34)));
     private static readonly Brush PlaceholderTextLight = Freeze(new SolidColorBrush(Color.FromRgb(140, 146, 156)));
@@ -31,14 +31,10 @@ public sealed class PdfPageControl : FrameworkElement
     private readonly PdfDocumentService _documentService;
 
     private BitmapSource? _bitmap;
-    private string _renderedKey = string.Empty;
-
     private IReadOnlyList<PdfSearchMatch> _searchMatches = [];
     private PdfSearchMatch? _activeSearchMatch;
 
     private IReadOnlyList<NormalizedRect> _selectionRects = [];
-    private string _selectedText = string.Empty;
-
     private bool _isDraggingSelection;
     private Point _mouseDownPoint;
     private int _selectionAnchorChar = -1;
@@ -50,9 +46,9 @@ public sealed class PdfPageControl : FrameworkElement
     public PageMetrics Metrics { get; }
     public int RotationQuarterTurns { get; private set; }
     public bool NightReadingMode { get; private set; }
-    public string SelectedText => _selectedText;
-    public bool HasSelection => _selectionRects.Count > 0 && !string.IsNullOrEmpty(_selectedText);
-    public string RenderedKey => _renderedKey;
+    public string SelectedText { get; private set; } = string.Empty;
+    public bool HasSelection => _selectionRects.Count > 0 && !string.IsNullOrEmpty(SelectedText);
+    public string RenderedKey { get; private set; } = string.Empty;
     public bool HasBitmap => _bitmap is not null;
 
     public event Action<PdfPageControl, string>? SelectionChanged;
@@ -67,8 +63,7 @@ public sealed class PdfPageControl : FrameworkElement
     public event Action? FitPageRequested;
     public event Action? RotateClockwiseRequested;
 
-    public PdfPageControl(PdfDocumentService documentService, PageMetrics metrics)
-    {
+    public PdfPageControl(PdfDocumentService documentService, PageMetrics metrics) {
         _documentService = documentService;
         PageIndex = metrics.PageIndex;
         Metrics = metrics;
@@ -83,8 +78,7 @@ public sealed class PdfPageControl : FrameworkElement
         BuildContextMenu();
     }
 
-    public void UpdateLayoutMetrics(double zoom, int rotationQuarterTurns, bool nightReadingMode)
-    {
+    public void UpdateLayoutMetrics(double zoom, int rotationQuarterTurns, bool nightReadingMode) {
         RotationQuarterTurns = ((rotationQuarterTurns % 4) + 4) % 4;
         NightReadingMode = nightReadingMode;
 
@@ -92,8 +86,7 @@ public sealed class PdfPageControl : FrameworkElement
         double newH = Math.Max(16, Math.Round(Metrics.GetDisplayHeight(zoom, RotationQuarterTurns)));
 
         if (double.IsNaN(Width) || double.IsNaN(Height) ||
-            Math.Abs(Width - newW) > 0.5 || Math.Abs(Height - newH) > 0.5)
-        {
+            Math.Abs(Width - newW) > 0.5 || Math.Abs(Height - newH) > 0.5) {
             Width = newW;
             Height = newH;
             InvalidateMeasure();
@@ -102,86 +95,70 @@ public sealed class PdfPageControl : FrameworkElement
         InvalidateVisual();
     }
 
-    protected override Size MeasureOverride(Size availableSize)
-    {
+    protected override Size MeasureOverride(Size availableSize) {
         double w = double.IsNaN(Width) ? 0 : Width;
         double h = double.IsNaN(Height) ? 0 : Height;
         return new Size(w, h);
     }
 
-    public void SetRenderedBitmap(BitmapSource bitmap, string renderKey)
-    {
+    public void SetRenderedBitmap(BitmapSource bitmap, string renderKey) {
         _bitmap = bitmap;
-        _renderedKey = renderKey;
+        RenderedKey = renderKey;
         InvalidateVisual();
     }
 
-    public void ClearBitmap()
-    {
-        if (_bitmap is not null)
-        {
+    public void ClearBitmap() {
+        if (_bitmap is not null) {
             _bitmap = null;
-            _renderedKey = string.Empty;
+            RenderedKey = string.Empty;
             InvalidateVisual();
         }
     }
 
-    public void SetSearchHighlights(IReadOnlyList<PdfSearchMatch> pageMatches, PdfSearchMatch? activeMatch)
-    {
+    public void SetSearchHighlights(IReadOnlyList<PdfSearchMatch> pageMatches, PdfSearchMatch? activeMatch) {
         _searchMatches = pageMatches;
         _activeSearchMatch = activeMatch;
         InvalidateVisual();
     }
 
-    public void SetSelection(IReadOnlyList<NormalizedRect> rects, string text)
-    {
+    public void SetSelection(IReadOnlyList<NormalizedRect> rects, string text) {
         _selectionRects = rects;
-        _selectedText = text;
+        SelectedText = text;
         InvalidateVisual();
-        SelectionChanged?.Invoke(this, _selectedText);
+        SelectionChanged?.Invoke(this, SelectedText);
     }
 
-    public void ClearSelection(bool notify = true)
-    {
-        if (_selectionRects.Count == 0 && string.IsNullOrEmpty(_selectedText))
-        {
+    public void ClearSelection(bool notify = true) {
+        if (_selectionRects.Count == 0 && string.IsNullOrEmpty(SelectedText)) {
             return;
         }
 
         _selectionRects = [];
-        _selectedText = string.Empty;
+        SelectedText = string.Empty;
         _selectionAnchorChar = -1;
         _lastSelectionEndChar = -1;
         InvalidateVisual();
 
-        if (notify)
-        {
+        if (notify) {
             SelectionChanged?.Invoke(this, string.Empty);
         }
     }
 
-    public void SelectAllText()
-    {
+    public void SelectAllText() {
         var (rects, text) = _documentService.GetSelectAllPage(PageIndex);
         SetSelection(rects, text);
     }
 
-    public Rect? GetMatchDisplayRect(PdfSearchMatch match)
-    {
-        if (match.Rects.Count == 0 || ActualWidth <= 0 || ActualHeight <= 0)
-        {
-            return null;
-        }
-
-        return match.Rects[0].ToDisplayRect(ActualWidth, ActualHeight, RotationQuarterTurns);
+    public Rect? GetMatchDisplayRect(PdfSearchMatch match) {
+        return match.Rects.Count == 0 || ActualWidth <= 0 || ActualHeight <= 0
+            ? null
+            : match.Rects[0].ToDisplayRect(ActualWidth, ActualHeight, RotationQuarterTurns);
     }
 
-    protected override void OnRender(DrawingContext dc)
-    {
+    protected override void OnRender(DrawingContext dc) {
         double w = ActualWidth > 0 ? ActualWidth : Width;
         double h = ActualHeight > 0 ? ActualHeight : Height;
-        if (w <= 0 || h <= 0)
-        {
+        if (w <= 0 || h <= 0) {
             return;
         }
 
@@ -190,12 +167,10 @@ public sealed class PdfPageControl : FrameworkElement
         // Background paper
         dc.DrawRectangle(NightReadingMode ? DarkPaperBrush : LightPaperBrush, null, bounds);
 
-        if (_bitmap is not null)
-        {
+        if (_bitmap is not null) {
             dc.DrawImage(_bitmap, bounds);
         }
-        else
-        {
+        else {
             // Clean lightweight placeholder while async rendering completes
             var ft = new FormattedText(
                 $"Page {Metrics.Label}",
@@ -210,18 +185,15 @@ public sealed class PdfPageControl : FrameworkElement
         }
 
         // Search highlights
-        if (_searchMatches.Count > 0)
-        {
-            foreach (PdfSearchMatch match in _searchMatches)
-            {
+        if (_searchMatches.Count > 0) {
+            foreach (PdfSearchMatch match in _searchMatches) {
                 bool isActive = _activeSearchMatch is not null &&
                                 ReferenceEquals(match, _activeSearchMatch);
 
                 Brush fill = isActive ? ActiveSearchMatchBrush : SearchMatchBrush;
                 Pen? pen = isActive ? ActiveSearchBorderPen : null;
 
-                foreach (NormalizedRect nr in match.Rects)
-                {
+                foreach (NormalizedRect nr in match.Rects) {
                     Rect r = nr.ToDisplayRect(w, h, RotationQuarterTurns);
                     r.Inflate(1.5, 1.0);
                     dc.DrawRoundedRectangle(fill, pen, r, 2.0, 2.0);
@@ -230,10 +202,8 @@ public sealed class PdfPageControl : FrameworkElement
         }
 
         // Text selection overlay
-        if (_selectionRects.Count > 0)
-        {
-            foreach (NormalizedRect nr in _selectionRects)
-            {
+        if (_selectionRects.Count > 0) {
+            foreach (NormalizedRect nr in _selectionRects) {
                 Rect r = nr.ToDisplayRect(w, h, RotationQuarterTurns);
                 r.Inflate(0.5, 0.5);
                 dc.DrawRectangle(SelectionBrush, null, r);
@@ -244,8 +214,7 @@ public sealed class PdfPageControl : FrameworkElement
         dc.DrawRectangle(null, NightReadingMode ? PageBorderDarkPen : PageBorderLightPen, bounds);
     }
 
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
-    {
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) {
         base.OnMouseLeftButtonDown(e);
 
         Point pos = e.GetPosition(this);
@@ -254,14 +223,11 @@ public sealed class PdfPageControl : FrameworkElement
         double w = ActualWidth > 0 ? ActualWidth : Width;
         double h = ActualHeight > 0 ? ActualHeight : Height;
 
-        if (e.ClickCount == 2)
-        {
+        if (e.ClickCount == 2) {
             int charIdx = _documentService.GetCharIndexAtPoint(PageIndex, pos.X, pos.Y, w, h, RotationQuarterTurns);
-            if (charIdx >= 0)
-            {
+            if (charIdx >= 0) {
                 var word = _documentService.GetWordRangeAtChar(PageIndex, charIdx);
-                if (word.HasValue)
-                {
+                if (word.HasValue) {
                     var (rects, text) = _documentService.GetSelection(PageIndex, word.Value.Start, word.Value.End);
                     SetSelection(rects, text);
                     e.Handled = true;
@@ -269,14 +235,11 @@ public sealed class PdfPageControl : FrameworkElement
                 }
             }
         }
-        else if (e.ClickCount == 3)
-        {
+        else if (e.ClickCount == 3) {
             int charIdx = _documentService.GetCharIndexAtPoint(PageIndex, pos.X, pos.Y, w, h, RotationQuarterTurns);
-            if (charIdx >= 0)
-            {
+            if (charIdx >= 0) {
                 var line = _documentService.GetLineRangeAtChar(PageIndex, charIdx);
-                if (line.HasValue)
-                {
+                if (line.HasValue) {
                     var (rects, text) = _documentService.GetSelection(PageIndex, line.Value.Start, line.Value.End);
                     SetSelection(rects, text);
                     e.Handled = true;
@@ -294,35 +257,29 @@ public sealed class PdfPageControl : FrameworkElement
         CaptureMouse();
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
-    {
+    protected override void OnMouseMove(MouseEventArgs e) {
         base.OnMouseMove(e);
 
         Point pos = e.GetPosition(this);
         double w = ActualWidth > 0 ? ActualWidth : Width;
         double h = ActualHeight > 0 ? ActualHeight : Height;
 
-        if (_isDraggingSelection && e.LeftButton == MouseButtonState.Pressed)
-        {
+        if (_isDraggingSelection && e.LeftButton == MouseButtonState.Pressed) {
             double dx = pos.X - _mouseDownPoint.X;
             double dy = pos.Y - _mouseDownPoint.Y;
-            if ((dx * dx) + (dy * dy) < 9.0)
-            {
+            if ((dx * dx) + (dy * dy) < 9.0) {
                 return;
             }
 
-            if (_selectionAnchorChar < 0)
-            {
+            if (_selectionAnchorChar < 0) {
                 _selectionAnchorChar = _documentService.GetCharIndexAtPoint(PageIndex, pos.X, pos.Y, w, h, RotationQuarterTurns);
-                if (_selectionAnchorChar < 0)
-                {
+                if (_selectionAnchorChar < 0) {
                     return;
                 }
             }
 
             int currentChar = _documentService.GetCharIndexAtPoint(PageIndex, pos.X, pos.Y, w, h, RotationQuarterTurns);
-            if (currentChar >= 0 && currentChar != _lastSelectionEndChar)
-            {
+            if (currentChar >= 0 && currentChar != _lastSelectionEndChar) {
                 _lastSelectionEndChar = currentChar;
                 var (rects, text) = _documentService.GetSelection(PageIndex, _selectionAnchorChar, currentChar);
                 SetSelection(rects, text);
@@ -333,76 +290,64 @@ public sealed class PdfPageControl : FrameworkElement
 
         // Throttle hover hit-testing so mouse movement stays silky smooth.
         DateTime now = DateTime.UtcNow;
-        if ((now - _lastHoverCheckUtc).TotalMilliseconds < 45)
-        {
+        if ((now - _lastHoverCheckUtc).TotalMilliseconds < 45) {
             return;
         }
 
         _lastHoverCheckUtc = now;
 
         PdfLinkInfo? link = _documentService.GetLinkAtPoint(PageIndex, pos.X, pos.Y, w, h, RotationQuarterTurns);
-        if (!Equals(link, _hoveredLink))
-        {
+        if (!Equals(link, _hoveredLink)) {
             _hoveredLink = link;
-            ToolTip = link is not null ? link.TooltipText : null;
+            ToolTip = link?.TooltipText;
             LinkHovered?.Invoke(link);
         }
 
-        if (link is not null)
-        {
+        if (link is not null) {
             Cursor = Cursors.Hand;
         }
-        else
-        {
+        else {
             int charIdx = _documentService.GetCharIndexAtPoint(PageIndex, pos.X, pos.Y, w, h, RotationQuarterTurns);
             Cursor = charIdx >= 0 ? Cursors.IBeam : Cursors.Arrow;
         }
     }
 
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
-    {
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) {
         base.OnMouseLeftButtonUp(e);
 
         Point pos = e.GetPosition(this);
         bool wasDragging = _isDraggingSelection;
         _isDraggingSelection = false;
 
-        if (IsMouseCaptured)
-        {
+        if (IsMouseCaptured) {
             ReleaseMouseCapture();
         }
 
-        if (wasDragging)
-        {
+        if (wasDragging) {
             double dx = pos.X - _mouseDownPoint.X;
             double dy = pos.Y - _mouseDownPoint.Y;
-            if ((dx * dx) + (dy * dy) < 16.0 && !HasSelection)
-            {
+            if ((dx * dx) + (dy * dy) < 16.0 && !HasSelection) {
                 double w = ActualWidth > 0 ? ActualWidth : Width;
                 double h = ActualHeight > 0 ? ActualHeight : Height;
                 PdfLinkInfo? link = _documentService.GetLinkAtPoint(PageIndex, pos.X, pos.Y, w, h, RotationQuarterTurns);
-                if (link is not null)
-                {
+                if (link is not null) {
                     LinkClicked?.Invoke(link);
                 }
             }
         }
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
-    {
+    protected override void OnMouseLeave(MouseEventArgs e) {
         base.OnMouseLeave(e);
 
-        if (_hoveredLink is not null)
-        {
+        if (_hoveredLink is not null) {
             _hoveredLink = null;
             ToolTip = null;
             LinkHovered?.Invoke(null);
         }
     }
 
-    private void BuildContextMenu()
-    {
+    private void BuildContextMenu() {
         var menu = new ContextMenu();
 
         var copyItem = new MenuItem { Header = "Copy Selected Text", InputGestureText = "Ctrl+C" };
@@ -444,14 +389,12 @@ public sealed class PdfPageControl : FrameworkElement
         ContextMenu = menu;
     }
 
-    private static SolidColorBrush Freeze(SolidColorBrush brush)
-    {
+    private static SolidColorBrush Freeze(SolidColorBrush brush) {
         brush.Freeze();
         return brush;
     }
 
-    private static Pen FreezePen(Pen pen)
-    {
+    private static Pen FreezePen(Pen pen) {
         pen.Freeze();
         return pen;
     }

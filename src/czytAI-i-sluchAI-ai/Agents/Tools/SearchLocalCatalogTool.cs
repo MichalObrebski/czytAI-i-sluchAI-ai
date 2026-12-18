@@ -1,4 +1,5 @@
 using System.Text.Json;
+
 using czytAI_i_sluchAI_ai.Services.LocalCatalog;
 using czytAI_i_sluchAI_ai.Services.Spotify;
 
@@ -8,8 +9,7 @@ namespace czytAI_i_sluchAI_ai.Agents.Tools;
 /// Retrieval tool (RAG): finds tracks in the local catalog by genres, audio features and
 /// keywords, skipping recently played ones. The model picks one and plays it by id.
 /// </summary>
-public sealed class SearchLocalCatalogTool : IAgentTool
-{
+public sealed class SearchLocalCatalogTool : IAgentTool {
     private readonly LocalTrackCatalog _catalog;
     private readonly RecentTrackHistory _history;
     private readonly UserTasteProfileService _tasteProfile;
@@ -19,8 +19,7 @@ public sealed class SearchLocalCatalogTool : IAgentTool
         LocalTrackCatalog catalog,
         RecentTrackHistory history,
         UserTasteProfileService tasteProfile,
-        AiMusicCatalogService? aiCatalog = null)
-    {
+        AiMusicCatalogService? aiCatalog = null) {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _tasteProfile = tasteProfile ?? throw new ArgumentNullException(nameof(tasteProfile));
@@ -32,59 +31,47 @@ public sealed class SearchLocalCatalogTool : IAgentTool
     public string Description =>
         "Retrieves matching songs from the local Spotify dataset (89k+ tracks) using audio features (energy, valence, instrumentalness, acousticness, tempo), genres, and optional keywords. Returns top candidates with exact track_id values ready for play_spotify_song.";
 
-    public object ParametersSchema => new
-    {
+    public object ParametersSchema => new {
         type = "object",
-        properties = new
-        {
-            genres = new
-            {
+        properties = new {
+            genres = new {
                 type = "array",
                 items = new { type = "string" },
                 description = "1 to 3 catalog genre names, e.g. ['ambient', 'piano', 'classical', 'study', 'sleep', 'chill', 'acoustic', 'folk', 'jazz', 'new-age', 'anime', 'disney', 'goth', 'sad', 'romance', 'world-music', 'synth-pop', 'electronic', 'trip-hop', 'metal', 'rock', 'indie', 'opera', 'guitar', 'blues', 'pop-film']."
             },
-            energy = new
-            {
+            energy = new {
                 type = "number",
                 description = "Target intensity from 0.0 (very calm/quiet) to 1.0 (very intense/loud)."
             },
-            valence = new
-            {
+            valence = new {
                 type = "number",
                 description = "Target emotional positivity from 0.0 (dark, melancholic, tense) to 1.0 (bright, warm, joyful)."
             },
-            instrumentalness = new
-            {
+            instrumentalness = new {
                 type = "number",
                 description = "Target instrumentalness from 0.0 (vocal) to 1.0 (purely instrumental). Prefer 0.75-0.95 for reading immersion."
             },
-            acousticness = new
-            {
+            acousticness = new {
                 type = "number",
                 description = "Target acousticness from 0.0 (electronic/synthesized) to 1.0 (acoustic/organic instruments)."
             },
-            danceability = new
-            {
+            danceability = new {
                 type = "number",
                 description = "Optional rhythmic regularity from 0.0 to 1.0."
             },
-            tempo = new
-            {
+            tempo = new {
                 type = "number",
                 description = "Optional target BPM (e.g. 70 for slow/meditative, 130 for driving/action)."
             },
-            keywords = new
-            {
+            keywords = new {
                 type = "string",
                 description = "Optional words to boost/match against track title, artist, album, or genre. Omit for pure mood/audio-feature matching; use only for specific worlds, eras, or themes."
             },
-            min_popularity = new
-            {
+            min_popularity = new {
                 type = "integer",
                 description = "Optional minimum Spotify popularity (0-100, default 25)."
             },
-            limit = new
-            {
+            limit = new {
                 type = "integer",
                 description = "Number of candidate tracks to return (1-15, default 8). Use 10 when selecting multiple cohesive tracks for a soundtrack queue."
             }
@@ -92,10 +79,8 @@ public sealed class SearchLocalCatalogTool : IAgentTool
         required = Array.Empty<string>()
     };
 
-    public Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken)
-    {
-        if (_aiCatalog is { IsEnabled: true })
-        {
+    public Task<string> ExecuteAsync(JsonElement arguments, CancellationToken cancellationToken) {
+        if (_aiCatalog is { IsEnabled: true }) {
             return Task.FromResult(
                 "AI-mode is currently enabled. Do not use search_local_catalog; call search_ai_catalog instead to select only verified AI-generated tracks on Spotify.");
         }
@@ -105,8 +90,7 @@ public sealed class SearchLocalCatalogTool : IAgentTool
         bool instrumentalOnly = _tasteProfile.InstrumentalOnly;
 
         var excludedIds = _history.GetExcludedTrackIds();
-        if (personalize)
-        {
+        if (personalize) {
             excludedIds.UnionWith(_tasteProfile.GetDislikedTrackIds());
         }
 
@@ -116,8 +100,7 @@ public sealed class SearchLocalCatalogTool : IAgentTool
         float? preferredAcousticness = personalize ? _tasteProfile.PreferredAcousticness : null;
 
         float? instrumentalness = arguments.GetFloat("instrumentalness");
-        if (instrumentalOnly)
-        {
+        if (instrumentalOnly) {
             instrumentalness = Math.Max(instrumentalness ?? 0.90f, 0.88f);
         }
 
@@ -142,13 +125,11 @@ public sealed class SearchLocalCatalogTool : IAgentTool
             InstrumentalOnly: instrumentalOnly);
 
         var matches = _catalog.Search(query);
-        if (matches.Count == 0)
-        {
+        if (matches.Count == 0) {
             return Task.FromResult("No matching tracks found in the local catalog.");
         }
 
-        var payload = matches.Select(t => new
-        {
+        var payload = matches.Select(t => new {
             track_id = t.TrackId,
             track_name = t.TrackName,
             artists = t.Artists,
@@ -169,8 +150,7 @@ public sealed class SearchLocalCatalogTool : IAgentTool
     private static string? GetTasteMatchLabel(
         LocalTrack track,
         IReadOnlySet<string>? preferredArtists,
-        IReadOnlySet<string>? preferredGenres)
-    {
+        IReadOnlySet<string>? preferredGenres) {
         string primaryArtist = SpotifyTrack.PrimaryArtistOf(track.Artists);
         bool artistMatch = preferredArtists is { Count: > 0 }
             && primaryArtist.Length > 0
@@ -178,8 +158,7 @@ public sealed class SearchLocalCatalogTool : IAgentTool
         bool genreMatch = preferredGenres is { Count: > 0 }
             && track.Genres.Any(preferredGenres.Contains);
 
-        return (artistMatch, genreMatch) switch
-        {
+        return (artistMatch, genreMatch) switch {
             (true, true) => "favorite_artist+genre",
             (true, false) => "favorite_artist",
             (false, true) => "preferred_genre",

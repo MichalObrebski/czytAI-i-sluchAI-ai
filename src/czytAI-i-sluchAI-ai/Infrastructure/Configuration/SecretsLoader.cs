@@ -6,37 +6,30 @@ namespace czytAI_i_sluchAI_ai.Infrastructure.Configuration;
 /// Loads API keys from a <c>.env</c> file (KEY=VALUE per line) into the process environment.
 /// Variables already set in the system take precedence over values from the file.
 /// </summary>
-public static class SecretsLoader
-{
+public static class SecretsLoader {
     private const string FileName = ".env";
 
-    public static void Load()
-    {
+    public static void Load() {
         var path = Path.Combine(AppContext.BaseDirectory, FileName);
-        if (!File.Exists(path))
-        {
+        if (!File.Exists(path)) {
             return;
         }
 
-        foreach (var rawLine in File.ReadAllLines(path))
-        {
+        foreach (var rawLine in File.ReadAllLines(path)) {
             var line = rawLine.Trim();
-            if (line.Length == 0 || line.StartsWith('#'))
-            {
+            if (line.Length == 0 || line.StartsWith('#')) {
                 continue;
             }
 
             var separator = line.IndexOf('=');
-            if (separator <= 0)
-            {
+            if (separator <= 0) {
                 continue;
             }
 
             var key = line[..separator].Trim();
             var value = line[(separator + 1)..].Trim().Trim('"', '\'');
 
-            if (value.Length > 0 && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key)))
-            {
+            if (value.Length > 0 && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key))) {
                 Environment.SetEnvironmentVariable(key, value);
             }
         }

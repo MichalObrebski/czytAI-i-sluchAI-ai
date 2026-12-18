@@ -9,7 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using Microsoft.Win32;
+
 using czytAI_i_sluchAI_ai.MVVM.Controls;
 using czytAI_i_sluchAI_ai.MVVM.ViewModels;
 using czytAI_i_sluchAI_ai.PdfReader.Controls;
@@ -19,75 +19,59 @@ using czytAI_i_sluchAI_ai.PdfReader.Services;
 using czytAI_i_sluchAI_ai.PdfReader.Views;
 using czytAI_i_sluchAI_ai.Services.Spotify;
 
+using Microsoft.Win32;
+
 namespace czytAI_i_sluchAI_ai.MVVM.Views;
 
-public partial class MainWindow : Window
-{
-    private enum FitMode
-    {
+public partial class MainWindow : Window {
+    private enum FitMode {
         Custom,
         FitWidth,
         FitPage
     }
 
-    private sealed class ThumbnailItem : INotifyPropertyChanged
-    {
-        private BitmapSource? _thumbnail;
-        private double _width;
-        private double _height;
-
+    private sealed class ThumbnailItem : INotifyPropertyChanged {
         public int PageIndex { get; }
         public string PageLabel { get; }
         public string RenderedKey { get; set; } = string.Empty;
 
-        public BitmapSource? Thumbnail
-        {
-            get => _thumbnail;
-            set
-            {
-                if (!ReferenceEquals(_thumbnail, value))
-                {
-                    _thumbnail = value;
+        public BitmapSource? Thumbnail {
+            get;
+            set {
+                if (!ReferenceEquals(field, value)) {
+                    field = value;
                     OnPropertyChanged();
                 }
             }
         }
 
-        public double ThumbnailWidth
-        {
-            get => _width;
-            set
-            {
-                if (Math.Abs(_width - value) > 0.5)
-                {
-                    _width = value;
+        public double ThumbnailWidth {
+            get;
+            set {
+                if (Math.Abs(field - value) > 0.5) {
+                    field = value;
                     OnPropertyChanged();
                 }
             }
         }
 
-        public double ThumbnailHeight
-        {
-            get => _height;
-            set
-            {
-                if (Math.Abs(_height - value) > 0.5)
-                {
-                    _height = value;
+        public double ThumbnailHeight {
+            get;
+            set {
+                if (Math.Abs(field - value) > 0.5) {
+                    field = value;
                     OnPropertyChanged();
                 }
             }
         }
 
-        public ThumbnailItem(PageMetrics metrics)
-        {
+        public ThumbnailItem(PageMetrics metrics) {
             PageIndex = metrics.PageIndex;
             PageLabel = metrics.Label;
             UpdateDimensions(metrics, 0);
         }
 
-        public void UpdateDimensions(PageMetrics metrics, int rotationQuarterTurns)
-        {
+        public void UpdateDimensions(PageMetrics metrics, int rotationQuarterTurns) {
             const double targetWidth = 132.0;
             bool swapped = (rotationQuarterTurns & 1) == 1;
             double w = swapped ? metrics.HeightPoints : metrics.WidthPoints;
@@ -157,8 +141,7 @@ public partial class MainWindow : Window
     private double _panStartVOffset;
     private string? _initialPdfPath;
 
-    public MainWindow(MainViewModel viewModel, PdfDocumentService pdfService, PdfReadingContext readingContext)
-    {
+    public MainWindow(MainViewModel viewModel, PdfDocumentService pdfService, PdfReadingContext readingContext) {
         InitializeComponent();
 
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
@@ -186,66 +169,55 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
     }
 
-    public void SetInitialPdfPath(string? initialPdfPath)
-    {
+    public void SetInitialPdfPath(string? initialPdfPath) {
         _initialPdfPath = initialPdfPath;
     }
 
-    private void MainWindow_Loaded(object sender, RoutedEventArgs e)
-    {
-        if (!string.IsNullOrWhiteSpace(_initialPdfPath) && File.Exists(_initialPdfPath))
-        {
+    private void MainWindow_Loaded(object sender, RoutedEventArgs e) {
+        if (!string.IsNullOrWhiteSpace(_initialPdfPath) && File.Exists(_initialPdfPath)) {
             OpenPdfFile(_initialPdfPath);
         }
     }
 
-    private void RestorePreferences()
-    {
+    private void RestorePreferences() {
         _isDarkTheme = _appState.IsDarkTheme;
         _isNightReadingMode = _appState.IsNightReadingMode;
         _isSidebarOpen = _appState.IsSidebarOpen;
         _isAgentPanelOpen = _appState.IsAgentPanelOpen;
         _isSinglePageMode = _appState.IsSinglePageMode;
         _viewModel.IsAutoSyncEnabled = _appState.IsAutoSyncEnabled;
-        if (!string.IsNullOrWhiteSpace(_appState.PersonalizationStrength))
-        {
+        if (!string.IsNullOrWhiteSpace(_appState.PersonalizationStrength)) {
             _viewModel.PersonalizationStrength = UserTasteProfileService.ParseStrength(
                 _appState.PersonalizationStrength,
                 _viewModel.PersonalizationStrength);
         }
 
-        if (_appState.IsInstrumentalOnly.HasValue)
-        {
+        if (_appState.IsInstrumentalOnly.HasValue) {
             _viewModel.IsInstrumentalOnly = _appState.IsInstrumentalOnly.Value;
         }
 
-        if (_appState.IsAiModeEnabled.HasValue)
-        {
+        if (_appState.IsAiModeEnabled.HasValue) {
             _viewModel.IsAiModeEnabled = _appState.IsAiModeEnabled.Value;
         }
 
-        if (!string.IsNullOrWhiteSpace(_appState.AiMusicStyle))
-        {
+        if (!string.IsNullOrWhiteSpace(_appState.AiMusicStyle)) {
             _viewModel.SetAiStyle(AiMusicCatalogService.ParseStyle(
                 _appState.AiMusicStyle,
                 _viewModel.SelectedAiStyle.Value));
         }
 
-        if (_appState.AiPlaylistUrls is not null)
-        {
+        if (_appState.AiPlaylistUrls is not null) {
             _viewModel.AiPlaylistUrls = _appState.AiPlaylistUrls;
         }
 
         _viewModel.IsQueueExpanded = _appState.IsQueueExpanded;
 
-        if (_appState.WindowWidth >= MinWidth && _appState.WindowHeight >= MinHeight)
-        {
+        if (_appState.WindowWidth >= MinWidth && _appState.WindowHeight >= MinHeight) {
             Width = _appState.WindowWidth;
             Height = _appState.WindowHeight;
         }
 
-        if (_appState.IsMaximized)
-        {
+        if (_appState.IsMaximized) {
             WindowState = WindowState.Maximized;
         }
 
@@ -265,8 +237,7 @@ public partial class MainWindow : Window
         UpdateStatusBar();
     }
 
-    private void SavePreferences()
-    {
+    private void SavePreferences() {
         _appState.IsDarkTheme = _isDarkTheme;
         _appState.IsNightReadingMode = _isNightReadingMode;
         _appState.IsSidebarOpen = _isSidebarOpen;
@@ -281,67 +252,55 @@ public partial class MainWindow : Window
         _appState.IsSinglePageMode = _isSinglePageMode;
         _appState.IsMaximized = WindowState == WindowState.Maximized;
 
-        if (WindowState == WindowState.Normal)
-        {
+        if (WindowState == WindowState.Normal) {
             _appState.WindowWidth = Width;
             _appState.WindowHeight = Height;
         }
-        else
-        {
+        else {
             _appState.WindowWidth = RestoreBounds.Width;
             _appState.WindowHeight = RestoreBounds.Height;
         }
 
-        if (_pdfService.IsOpen)
-        {
+        if (_pdfService.IsOpen) {
             _stateService.RecordOpenedFile(_appState, _pdfService.FilePath, _currentPageIndex, _zoom);
         }
 
         _stateService.Save(_appState);
     }
 
-    private void OpenPdfFile(string filePath)
-    {
-        if (string.IsNullOrWhiteSpace(filePath))
-        {
+    private void OpenPdfFile(string filePath) {
+        if (string.IsNullOrWhiteSpace(filePath)) {
             return;
         }
 
-        if (!File.Exists(filePath))
-        {
+        if (!File.Exists(filePath)) {
             MessageBox.Show(this, $"The file could not be found:\n{filePath}", "File Not Found",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         // Save position of currently open document before switching.
-        if (_pdfService.IsOpen)
-        {
+        if (_pdfService.IsOpen) {
             _stateService.RecordOpenedFile(_appState, _pdfService.FilePath, _currentPageIndex, _zoom);
         }
 
         string? password = null;
         PdfOpenResult result;
 
-        while (true)
-        {
+        while (true) {
             result = _pdfService.Open(filePath, password);
-            if (result.IsSuccess)
-            {
+            if (result.IsSuccess) {
                 break;
             }
 
-            if (result.Status == PdfOpenStatus.PasswordRequired)
-            {
+            if (result.Status == PdfOpenStatus.PasswordRequired) {
                 var dlg = new PasswordDialog(
                     Path.GetFileName(filePath),
-                    password is null ? null : result.ErrorMessage)
-                {
+                    password is null ? null : result.ErrorMessage) {
                     Owner = this
                 };
 
-                if (dlg.ShowDialog() == true)
-                {
+                if (dlg.ShowDialog() == true) {
                     password = dlg.Password;
                     continue;
                 }
@@ -357,8 +316,7 @@ public partial class MainWindow : Window
         OnDocumentLoaded();
     }
 
-    private void OnDocumentLoaded()
-    {
+    private void OnDocumentLoaded() {
         _isLoadingDocument = true;
         CancelPendingWork();
         _readingContext.NotifyDocumentSwitching();
@@ -380,21 +338,18 @@ public partial class MainWindow : Window
             ? Math.Clamp(previous.LastPageIndex, 0, Math.Max(0, _pdfService.PageCount - 1))
             : 0;
 
-        if (previous is not null && previous.LastZoom is >= 0.25 and <= 5.0)
-        {
+        if (previous is not null && previous.LastZoom is >= 0.25 and <= 5.0) {
             _zoom = previous.LastZoom;
             _fitMode = FitMode.Custom;
         }
-        else
-        {
+        else {
             _fitMode = FitMode.FitWidth;
             _zoom = 1.0;
         }
 
         _currentPageIndex = restorePage;
 
-        foreach (PageMetrics metrics in _pdfService.Pages)
-        {
+        foreach (PageMetrics metrics in _pdfService.Pages) {
             var pageControl = new PdfPageControl(_pdfService, metrics);
             pageControl.SelectionChanged += PageControl_SelectionChanged;
             pageControl.LinkClicked += PageControl_LinkClicked;
@@ -408,8 +363,7 @@ public partial class MainWindow : Window
             pageControl.FitPageRequested += () => SetFitMode(FitMode.FitPage);
             pageControl.RotateClockwiseRequested += () => RotatePages(1);
 
-            var container = new Border
-            {
+            var container = new Border {
                 Child = pageControl,
                 Margin = new Thickness(0, 0, 0, 14),
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -427,8 +381,7 @@ public partial class MainWindow : Window
         ApplyPageLayoutMetrics();
         ApplyPageVisibilityForMode();
 
-        foreach (PdfBookmarkItem bm in _pdfService.GetBookmarks())
-        {
+        foreach (PdfBookmarkItem bm in _pdfService.GetBookmarks()) {
             _bookmarks.Add(bm);
         }
 
@@ -445,12 +398,9 @@ public partial class MainWindow : Window
         RefreshRecentFilesUi();
 
         // Wait one layout pass so ViewportWidth / ViewportHeight are accurate before FitWidth & scroll.
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-        {
-            try
-            {
-                if (_fitMode != FitMode.Custom)
-                {
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => {
+            try {
+                if (_fitMode != FitMode.Custom) {
                     RecalculateFitZoom();
                 }
 
@@ -462,8 +412,7 @@ public partial class MainWindow : Window
                 ScheduleVisiblePageRenders(forceRefresh: true);
                 ScheduleVisibleThumbnailRenders(forceRefresh: true);
             }
-            finally
-            {
+            finally {
                 _isLoadingDocument = false;
                 PdfDocumentProperties? props = _pdfService.GetProperties();
                 _readingContext.NotifyDocumentLoaded(
@@ -476,8 +425,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private void SetDocumentControlsEnabled(bool enabled)
-    {
+    private void SetDocumentControlsEnabled(bool enabled) {
         PrevPageButton.IsEnabled = enabled;
         NextPageButton.IsEnabled = enabled;
         PageNumberTextBox.IsEnabled = enabled;
@@ -494,8 +442,7 @@ public partial class MainWindow : Window
         PropertiesButton.IsEnabled = enabled;
     }
 
-    private void CancelPendingWork()
-    {
+    private void CancelPendingWork() {
         _renderCts?.Cancel();
         _renderCts?.Dispose();
         _renderCts = null;
@@ -514,20 +461,16 @@ public partial class MainWindow : Window
 
     // ==================== LAYOUT, ZOOM & MODE ====================
 
-    private void ApplyPageLayoutMetrics()
-    {
-        for (int i = 0; i < _pageControls.Count; i++)
-        {
+    private void ApplyPageLayoutMetrics() {
+        for (int i = 0; i < _pageControls.Count; i++) {
             _pageControls[i].UpdateLayoutMetrics(_zoom, _rotationQuarterTurns, _isNightReadingMode);
         }
 
         UpdateZoomUi();
     }
 
-    private void ApplyPageVisibilityForMode()
-    {
-        for (int i = 0; i < _pageContainers.Count; i++)
-        {
+    private void ApplyPageVisibilityForMode() {
+        for (int i = 0; i < _pageContainers.Count; i++) {
             _pageContainers[i].Visibility =
                 (!_isSinglePageMode || i == _currentPageIndex)
                     ? Visibility.Visible
@@ -535,17 +478,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RecalculateFitZoom()
-    {
-        if (!_pdfService.IsOpen || _pageControls.Count == 0)
-        {
+    private void RecalculateFitZoom() {
+        if (!_pdfService.IsOpen || _pageControls.Count == 0) {
             return;
         }
 
         double availW = DocumentScrollViewer.ViewportWidth - 56;
         double availH = DocumentScrollViewer.ViewportHeight - 40;
-        if (availW < 100 || availH < 100)
-        {
+        if (availW < 100 || availH < 100) {
             return;
         }
 
@@ -553,29 +493,24 @@ public partial class MainWindow : Window
         double baseW = current.GetDisplayWidth(1.0, _rotationQuarterTurns);
         double baseH = current.GetDisplayHeight(1.0, _rotationQuarterTurns);
 
-        if (_fitMode == FitMode.FitWidth)
-        {
+        if (_fitMode == FitMode.FitWidth) {
             _zoom = Math.Clamp(availW / Math.Max(1.0, baseW), 0.25, 5.0);
         }
-        else if (_fitMode == FitMode.FitPage)
-        {
+        else if (_fitMode == FitMode.FitPage) {
             double zW = availW / Math.Max(1.0, baseW);
             double zH = availH / Math.Max(1.0, baseH);
             _zoom = Math.Clamp(Math.Min(zW, zH), 0.25, 5.0);
         }
     }
 
-    private void SetZoom(double newZoom, FitMode fitMode = FitMode.Custom, bool preserveAnchor = true)
-    {
-        if (!_pdfService.IsOpen)
-        {
+    private void SetZoom(double newZoom, FitMode fitMode = FitMode.Custom, bool preserveAnchor = true) {
+        if (!_pdfService.IsOpen) {
             return;
         }
 
         double clamped = Math.Clamp(newZoom, 0.25, 5.0);
         double verticalRatio = 0;
-        if (preserveAnchor && DocumentScrollViewer.ExtentHeight > 0 && !_isSinglePageMode)
-        {
+        if (preserveAnchor && DocumentScrollViewer.ExtentHeight > 0 && !_isSinglePageMode) {
             verticalRatio = (DocumentScrollViewer.VerticalOffset + (DocumentScrollViewer.ViewportHeight / 2.0))
                             / DocumentScrollViewer.ExtentHeight;
         }
@@ -585,8 +520,7 @@ public partial class MainWindow : Window
         ApplyPageLayoutMetrics();
         UpdateStatusBar();
 
-        if (preserveAnchor && !_isSinglePageMode)
-        {
+        if (preserveAnchor && !_isSinglePageMode) {
             PagesHost.UpdateLayout();
             double targetOffset = (verticalRatio * DocumentScrollViewer.ExtentHeight) - (DocumentScrollViewer.ViewportHeight / 2.0);
             DocumentScrollViewer.ScrollToVerticalOffset(Math.Max(0, targetOffset));
@@ -595,10 +529,8 @@ public partial class MainWindow : Window
         ScheduleVisiblePageRenders(forceRefresh: true);
     }
 
-    private void SetFitMode(FitMode mode)
-    {
-        if (!_pdfService.IsOpen)
-        {
+    private void SetFitMode(FitMode mode) {
+        if (!_pdfService.IsOpen) {
             return;
         }
 
@@ -607,12 +539,9 @@ public partial class MainWindow : Window
         SetZoom(_zoom, mode, preserveAnchor: true);
     }
 
-    private void ZoomIn()
-    {
-        foreach (double step in ZoomSteps)
-        {
-            if (step > _zoom + 0.01)
-            {
+    private void ZoomIn() {
+        foreach (double step in ZoomSteps) {
+            if (step > _zoom + 0.01) {
                 SetZoom(step);
                 return;
             }
@@ -621,12 +550,9 @@ public partial class MainWindow : Window
         SetZoom(5.0);
     }
 
-    private void ZoomOut()
-    {
-        for (int i = ZoomSteps.Length - 1; i >= 0; i--)
-        {
-            if (ZoomSteps[i] < _zoom - 0.01)
-            {
+    private void ZoomOut() {
+        for (int i = ZoomSteps.Length - 1; i >= 0; i--) {
+            if (ZoomSteps[i] < _zoom - 0.01) {
                 SetZoom(ZoomSteps[i]);
                 return;
             }
@@ -635,22 +561,18 @@ public partial class MainWindow : Window
         SetZoom(0.25);
     }
 
-    private void RotatePages(int deltaQuarterTurns)
-    {
-        if (!_pdfService.IsOpen)
-        {
+    private void RotatePages(int deltaQuarterTurns) {
+        if (!_pdfService.IsOpen) {
             return;
         }
 
         _rotationQuarterTurns = ((_rotationQuarterTurns + deltaQuarterTurns) % 4 + 4) % 4;
 
-        for (int i = 0; i < _thumbnails.Count; i++)
-        {
+        for (int i = 0; i < _thumbnails.Count; i++) {
             _thumbnails[i].UpdateDimensions(_pdfService.Pages[i], _rotationQuarterTurns);
         }
 
-        if (_fitMode != FitMode.Custom)
-        {
+        if (_fitMode != FitMode.Custom) {
             RecalculateFitZoom();
         }
 
@@ -662,36 +584,30 @@ public partial class MainWindow : Window
 
     // ==================== NAVIGATION ====================
 
-    private void ScrollToPage(int pageIndex, bool recordHistory = true, double? extraOffsetY = null, bool? isExplicitJump = null)
-    {
-        if (!_pdfService.IsOpen || _pageContainers.Count == 0)
-        {
+    private void ScrollToPage(int pageIndex, bool recordHistory = true, double? extraOffsetY = null, bool? isExplicitJump = null) {
+        if (!_pdfService.IsOpen || _pageContainers.Count == 0) {
             return;
         }
 
         int target = Math.Clamp(pageIndex, 0, _pageContainers.Count - 1);
 
-        if (recordHistory && target != _currentPageIndex)
-        {
+        if (recordHistory && target != _currentPageIndex) {
             _backHistory.Push(_currentPageIndex);
             _forwardHistory.Clear();
         }
 
         _currentPageIndex = target;
 
-        if (_isSinglePageMode)
-        {
+        if (_isSinglePageMode) {
             ApplyPageVisibilityForMode();
             DocumentScrollViewer.ScrollToVerticalOffset(extraOffsetY ?? 0);
         }
-        else
-        {
+        else {
             PagesHost.UpdateLayout();
             Border container = _pageContainers[target];
             Point relative = container.TransformToAncestor(PagesHost).Transform(new Point(0, 0));
             double top = relative.Y + PagesHost.Margin.Top - 8;
-            if (extraOffsetY.HasValue)
-            {
+            if (extraOffsetY.HasValue) {
                 top += extraOffsetY.Value;
             }
 
@@ -702,16 +618,13 @@ public partial class MainWindow : Window
         UpdateStatusBar();
         ScheduleVisiblePageRenders(forceRefresh: false);
 
-        if (!_isLoadingDocument)
-        {
+        if (!_isLoadingDocument) {
             _readingContext.NotifyPageChanged(_currentPageIndex, isExplicitJump: isExplicitJump ?? recordHistory);
         }
     }
 
-    private void UpdateCurrentPageFromScroll()
-    {
-        if (!_pdfService.IsOpen || _isLoadingDocument || _isSinglePageMode || _pageContainers.Count == 0)
-        {
+    private void UpdateCurrentPageFromScroll() {
+        if (!_pdfService.IsOpen || _isLoadingDocument || _isSinglePageMode || _pageContainers.Count == 0) {
             return;
         }
 
@@ -719,23 +632,19 @@ public partial class MainWindow : Window
         int bestPage = _currentPageIndex;
         double accumulatedY = PagesHost.Margin.Top;
 
-        for (int i = 0; i < _pageContainers.Count; i++)
-        {
+        for (int i = 0; i < _pageContainers.Count; i++) {
             double ctrlH = _pageControls[i].ActualHeight > 0 ? _pageControls[i].ActualHeight : _pageControls[i].Height;
-            if (double.IsNaN(ctrlH) || ctrlH <= 0)
-            {
+            if (double.IsNaN(ctrlH) || ctrlH <= 0) {
                 return;
             }
 
             double itemH = ctrlH + _pageContainers[i].Margin.Bottom + 2;
-            if (viewportMidY >= accumulatedY && viewportMidY <= accumulatedY + itemH)
-            {
+            if (viewportMidY >= accumulatedY && viewportMidY <= accumulatedY + itemH) {
                 bestPage = i;
                 break;
             }
 
-            if (accumulatedY > viewportMidY)
-            {
+            if (accumulatedY > viewportMidY) {
                 bestPage = Math.Max(0, i - 1);
                 break;
             }
@@ -744,8 +653,7 @@ public partial class MainWindow : Window
             bestPage = i;
         }
 
-        if (bestPage != _currentPageIndex)
-        {
+        if (bestPage != _currentPageIndex) {
             _currentPageIndex = bestPage;
             UpdateNavigationUi();
             UpdateStatusBar();
@@ -753,12 +661,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateNavigationUi()
-    {
+    private void UpdateNavigationUi() {
         _suppressUiEvents = true;
 
-        if (_pdfService.IsOpen)
-        {
+        if (_pdfService.IsOpen) {
             PageNumberTextBox.Text = (_currentPageIndex + 1).ToString();
             PageCountText.Text = $"/ {_pdfService.PageCount}";
             PrevPageButton.IsEnabled = _currentPageIndex > 0;
@@ -766,17 +672,14 @@ public partial class MainWindow : Window
             HistoryBackButton.IsEnabled = _backHistory.Count > 0;
             HistoryForwardButton.IsEnabled = _forwardHistory.Count > 0;
 
-            if (_currentPageIndex >= 0 && _currentPageIndex < _thumbnails.Count)
-            {
+            if (_currentPageIndex >= 0 && _currentPageIndex < _thumbnails.Count) {
                 ThumbnailsListBox.SelectedIndex = _currentPageIndex;
-                if (_isSidebarOpen && ThumbnailsTabRadio.IsChecked == true)
-                {
+                if (_isSidebarOpen && ThumbnailsTabRadio.IsChecked == true) {
                     ThumbnailsListBox.ScrollIntoView(_thumbnails[_currentPageIndex]);
                 }
             }
         }
-        else
-        {
+        else {
             PageNumberTextBox.Text = string.Empty;
             PageCountText.Text = "/ 0";
             HistoryBackButton.IsEnabled = false;
@@ -786,8 +689,7 @@ public partial class MainWindow : Window
         _suppressUiEvents = false;
     }
 
-    private void UpdateZoomUi()
-    {
+    private void UpdateZoomUi() {
         _suppressUiEvents = true;
         ZoomComboBox.Text = $"{Math.Round(_zoom * 100):0}%";
         FitWidthButton.IsChecked = _fitMode == FitMode.FitWidth;
@@ -795,19 +697,15 @@ public partial class MainWindow : Window
         _suppressUiEvents = false;
     }
 
-    private void UpdateViewModeIcon()
-    {
+    private void UpdateViewModeIcon() {
         string key = _isSinglePageMode ? "IconSinglePage" : "IconContinuous";
-        if (TryFindResource(key) is Geometry geo)
-        {
+        if (TryFindResource(key) is Geometry geo) {
             ViewModeIconPath.Data = geo;
         }
     }
 
-    private void UpdateStatusBar(PdfLinkInfo? hoveredLink = null)
-    {
-        if (!_pdfService.IsOpen)
-        {
+    private void UpdateStatusBar(PdfLinkInfo? hoveredLink = null) {
+        if (!_pdfService.IsOpen) {
             StatusLeftText.Text = "Ready — Open a PDF or drag and drop a file here";
             StatusSelectionText.Text = string.Empty;
             StatusDimensionsText.Text = string.Empty;
@@ -816,14 +714,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (hoveredLink is not null)
-        {
-            StatusLeftText.Text = hoveredLink.TooltipText;
-        }
-        else
-        {
-            StatusLeftText.Text = $"{Path.GetFileName(_pdfService.FilePath)}  •  Page {_currentPageIndex + 1} of {_pdfService.PageCount}";
-        }
+        StatusLeftText.Text = hoveredLink is not null
+            ? hoveredLink.TooltipText
+            : $"{Path.GetFileName(_pdfService.FilePath)}  •  Page {_currentPageIndex + 1} of {_pdfService.PageCount}";
 
         PageMetrics current = _pdfService.Pages[Math.Clamp(_currentPageIndex, 0, _pdfService.PageCount - 1)];
         bool swapped = (_rotationQuarterTurns & 1) == 1;
@@ -837,15 +730,12 @@ public partial class MainWindow : Window
 
     // ==================== LAZY ASYNC RENDERING ====================
 
-    private void ScheduleVisiblePageRenders(bool forceRefresh)
-    {
-        if (!_pdfService.IsOpen || _pageControls.Count == 0)
-        {
+    private void ScheduleVisiblePageRenders(bool forceRefresh) {
+        if (!_pdfService.IsOpen || _pageControls.Count == 0) {
             return;
         }
 
-        if (forceRefresh)
-        {
+        if (forceRefresh) {
             _renderCts?.Cancel();
             _renderCts?.Dispose();
             _renderCts = new CancellationTokenSource();
@@ -861,10 +751,8 @@ public partial class MainWindow : Window
 
         // Evict bitmaps far from the viewport to keep RAM low on large documents.
         const int keepMargin = 8;
-        for (int i = 0; i < _pageControls.Count; i++)
-        {
-            if (i < firstVisible - keepMargin || i > lastVisible + keepMargin)
-            {
+        for (int i = 0; i < _pageControls.Count; i++) {
+            if (i < firstVisible - keepMargin || i > lastVisible + keepMargin) {
                 _pageControls[i].ClearBitmap();
             }
         }
@@ -882,62 +770,50 @@ public partial class MainWindow : Window
         int rotation = _rotationQuarterTurns;
         bool nightMode = _isNightReadingMode;
 
-        foreach (int pageIndex in orderedPages)
-        {
+        foreach (int pageIndex in orderedPages) {
             PdfPageControl ctrl = _pageControls[pageIndex];
             int pxW = Math.Max(1, (int)Math.Round(ctrl.Width * dpiX));
             int pxH = Math.Max(1, (int)Math.Round(ctrl.Height * dpiY));
             string renderKey = $"{pxW}x{pxH}_r{rotation}_n{(nightMode ? 1 : 0)}";
 
-            if (!forceRefresh && ctrl.RenderedKey == renderKey && ctrl.HasBitmap)
-            {
+            if (!forceRefresh && ctrl.RenderedKey == renderKey && ctrl.HasBitmap) {
                 continue;
             }
 
-            if (!_inFlightPages.Add(pageIndex))
-            {
+            if (!_inFlightPages.Add(pageIndex)) {
                 continue;
             }
 
-            Task.Run(() =>
-            {
-                if (ct.IsCancellationRequested)
-                {
+            Task.Run(() => {
+                if (ct.IsCancellationRequested) {
                     return;
                 }
 
                 BitmapSource? bmp = _pdfService.RenderPage(pageIndex, pxW, pxH, rotation, nightMode);
-                if (bmp is null || ct.IsCancellationRequested)
-                {
+                if (bmp is null || ct.IsCancellationRequested) {
                     return;
                 }
 
-                Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
-                {
+                Dispatcher.BeginInvoke(DispatcherPriority.Render, () => {
                     _inFlightPages.Remove(pageIndex);
-                    if (ct.IsCancellationRequested || pageIndex >= _pageControls.Count)
-                    {
+                    if (ct.IsCancellationRequested || pageIndex >= _pageControls.Count) {
                         return;
                     }
 
                     _pageControls[pageIndex].SetRenderedBitmap(bmp, renderKey);
                 });
-            }, ct).ContinueWith(_ =>
-            {
+            }, ct).ContinueWith(_ => {
                 Dispatcher.BeginInvoke(() => _inFlightPages.Remove(pageIndex));
             }, TaskScheduler.Default);
         }
     }
 
-    private (int First, int Last) GetVisiblePageRange()
-    {
-        if (_pageControls.Count == 0)
-        {
+    private (int First, int Last) GetVisiblePageRange() {
+        if (_pageControls.Count == 0) {
             return (0, -1);
         }
 
-        if (_isSinglePageMode)
-        {
+        if (_isSinglePageMode) {
             int idx = Math.Clamp(_currentPageIndex, 0, _pageControls.Count - 1);
             return (idx, idx);
         }
@@ -949,26 +825,22 @@ public partial class MainWindow : Window
         int first = -1;
         int last = -1;
 
-        for (int i = 0; i < _pageControls.Count; i++)
-        {
+        for (int i = 0; i < _pageControls.Count; i++) {
             double itemH = _pageControls[i].Height + _pageContainers[i].Margin.Bottom + 2;
             double itemBottom = y + itemH;
 
-            if (itemBottom >= viewTop && y <= viewBottom)
-            {
+            if (itemBottom >= viewTop && y <= viewBottom) {
                 if (first < 0) first = i;
                 last = i;
             }
 
             y = itemBottom;
-            if (y > viewBottom && first >= 0)
-            {
+            if (y > viewBottom && first >= 0) {
                 break;
             }
         }
 
-        if (first < 0)
-        {
+        if (first < 0) {
             int idx = Math.Clamp(_currentPageIndex, 0, _pageControls.Count - 1);
             return (idx, idx);
         }
@@ -976,15 +848,12 @@ public partial class MainWindow : Window
         return (first, last);
     }
 
-    private void ScheduleVisibleThumbnailRenders(bool forceRefresh)
-    {
-        if (!_pdfService.IsOpen || !_isSidebarOpen || ThumbnailsTabRadio.IsChecked != true || _thumbnails.Count == 0)
-        {
+    private void ScheduleVisibleThumbnailRenders(bool forceRefresh) {
+        if (!_pdfService.IsOpen || !_isSidebarOpen || ThumbnailsTabRadio.IsChecked != true || _thumbnails.Count == 0) {
             return;
         }
 
-        if (forceRefresh)
-        {
+        if (forceRefresh) {
             _thumbnailCts?.Cancel();
             _thumbnailCts?.Dispose();
             _thumbnailCts = new CancellationTokenSource();
@@ -996,8 +865,7 @@ public partial class MainWindow : Window
 
         // Render thumbnails around the visible sidebar scroll window (or current page).
         int center = _currentPageIndex;
-        if (FindDescendant<ScrollViewer>(ThumbnailsListBox) is ScrollViewer sv && sv.ExtentHeight > 0)
-        {
+        if (FindDescendant<ScrollViewer>(ThumbnailsListBox) is ScrollViewer sv && sv.ExtentHeight > 0) {
             double ratio = sv.VerticalOffset / Math.Max(1.0, sv.ExtentHeight);
             center = Math.Clamp((int)Math.Round(ratio * _thumbnails.Count) + 2, 0, _thumbnails.Count - 1);
         }
@@ -1009,50 +877,41 @@ public partial class MainWindow : Window
         int rotation = _rotationQuarterTurns;
         bool nightMode = _isNightReadingMode;
 
-        for (int i = start; i <= end; i++)
-        {
+        for (int i = start; i <= end; i++) {
             int pageIdx = i;
             ThumbnailItem item = _thumbnails[pageIdx];
             int pxW = Math.Max(1, (int)Math.Round(item.ThumbnailWidth * dpi.DpiScaleX));
             int pxH = Math.Max(1, (int)Math.Round(item.ThumbnailHeight * dpi.DpiScaleY));
             string key = $"thumb_{pxW}x{pxH}_r{rotation}_n{(nightMode ? 1 : 0)}";
 
-            if (!forceRefresh && item.RenderedKey == key && item.Thumbnail is not null)
-            {
+            if (!forceRefresh && item.RenderedKey == key && item.Thumbnail is not null) {
                 continue;
             }
 
-            if (!_inFlightThumbnails.Add(pageIdx))
-            {
+            if (!_inFlightThumbnails.Add(pageIdx)) {
                 continue;
             }
 
-            Task.Run(() =>
-            {
-                if (ct.IsCancellationRequested)
-                {
+            Task.Run(() => {
+                if (ct.IsCancellationRequested) {
                     return;
                 }
 
                 BitmapSource? bmp = _pdfService.RenderPage(pageIdx, pxW, pxH, rotation, nightMode);
-                if (bmp is null || ct.IsCancellationRequested)
-                {
+                if (bmp is null || ct.IsCancellationRequested) {
                     return;
                 }
 
-                Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
-                {
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, () => {
                     _inFlightThumbnails.Remove(pageIdx);
-                    if (ct.IsCancellationRequested || pageIdx >= _thumbnails.Count)
-                    {
+                    if (ct.IsCancellationRequested || pageIdx >= _thumbnails.Count) {
                         return;
                     }
 
                     _thumbnails[pageIdx].RenderedKey = key;
                     _thumbnails[pageIdx].Thumbnail = bmp;
                 });
-            }, ct).ContinueWith(_ =>
-            {
+            }, ct).ContinueWith(_ => {
                 Dispatcher.BeginInvoke(() => _inFlightThumbnails.Remove(pageIdx));
             }, TaskScheduler.Default);
         }
@@ -1060,10 +919,8 @@ public partial class MainWindow : Window
 
     // ==================== SEARCH ====================
 
-    private void OpenSearchBar()
-    {
-        if (!_pdfService.IsOpen)
-        {
+    private void OpenSearchBar() {
+        if (!_pdfService.IsOpen) {
             return;
         }
 
@@ -1076,8 +933,7 @@ public partial class MainWindow : Window
         SearchTextBox.SelectAll();
     }
 
-    private void ClearSearchState(bool closeBar)
-    {
+    private void ClearSearchState(bool closeBar) {
         _searchDebounceTimer.Stop();
         _searchCts?.Cancel();
         _searchCts?.Dispose();
@@ -1086,8 +942,7 @@ public partial class MainWindow : Window
         _searchMatches = [];
         _activeSearchMatchIndex = -1;
 
-        foreach (PdfPageControl page in _pageControls)
-        {
+        foreach (PdfPageControl page in _pageControls) {
             page.SetSearchHighlights([], null);
         }
 
@@ -1095,8 +950,7 @@ public partial class MainWindow : Window
         PrevMatchButton.IsEnabled = false;
         NextMatchButton.IsEnabled = false;
 
-        if (closeBar)
-        {
+        if (closeBar) {
             SearchBar.Visibility = Visibility.Collapsed;
             _suppressUiEvents = true;
             FindToggleButton.IsChecked = false;
@@ -1104,16 +958,13 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void RunSearchAsync()
-    {
-        if (!_pdfService.IsOpen)
-        {
+    private async void RunSearchAsync() {
+        if (!_pdfService.IsOpen) {
             return;
         }
 
         string query = SearchTextBox.Text;
-        if (string.IsNullOrEmpty(query))
-        {
+        if (string.IsNullOrEmpty(query)) {
             ClearSearchState(closeBar: false);
             return;
         }
@@ -1127,17 +978,14 @@ public partial class MainWindow : Window
         bool wholeWord = WholeWordToggle.IsChecked == true;
         SearchCountText.Text = "Searching...";
 
-        try
-        {
+        try {
             List<PdfSearchMatch> matches = await _pdfService.SearchAllPagesAsync(query, matchCase, wholeWord, ct);
-            if (ct.IsCancellationRequested)
-            {
+            if (ct.IsCancellationRequested) {
                 return;
             }
 
             _searchMatches = matches;
-            if (_searchMatches.Count == 0)
-            {
+            if (_searchMatches.Count == 0) {
                 _activeSearchMatchIndex = -1;
                 SearchCountText.Text = "No matches";
                 PrevMatchButton.IsEnabled = false;
@@ -1154,16 +1002,13 @@ public partial class MainWindow : Window
             NextMatchButton.IsEnabled = true;
             NavigateToActiveMatch();
         }
-        catch (OperationCanceledException)
-        {
+        catch (OperationCanceledException) {
             // Superseded by newer search query.
         }
     }
 
-    private void NavigateToActiveMatch()
-    {
-        if (_searchMatches.Count == 0 || _activeSearchMatchIndex < 0 || _activeSearchMatchIndex >= _searchMatches.Count)
-        {
+    private void NavigateToActiveMatch() {
+        if (_searchMatches.Count == 0 || _activeSearchMatchIndex < 0 || _activeSearchMatchIndex >= _searchMatches.Count) {
             return;
         }
 
@@ -1172,11 +1017,9 @@ public partial class MainWindow : Window
 
         PdfSearchMatch active = _searchMatches[_activeSearchMatchIndex];
         double? extraY = null;
-        if (active.PageIndex >= 0 && active.PageIndex < _pageControls.Count)
-        {
+        if (active.PageIndex >= 0 && active.PageIndex < _pageControls.Count) {
             Rect? rect = _pageControls[active.PageIndex].GetMatchDisplayRect(active);
-            if (rect.HasValue)
-            {
+            if (rect.HasValue) {
                 extraY = Math.Max(0, rect.Value.Top - (DocumentScrollViewer.ViewportHeight * 0.35));
             }
         }
@@ -1184,33 +1027,27 @@ public partial class MainWindow : Window
         ScrollToPage(active.PageIndex, recordHistory: false, extraOffsetY: extraY);
     }
 
-    private void ApplySearchHighlightsToPages()
-    {
+    private void ApplySearchHighlightsToPages() {
         PdfSearchMatch? active = (_activeSearchMatchIndex >= 0 && _activeSearchMatchIndex < _searchMatches.Count)
             ? _searchMatches[_activeSearchMatchIndex]
             : null;
 
         var grouped = _searchMatches
             .GroupBy(m => m.PageIndex)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<PdfSearchMatch>)g.ToList());
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<PdfSearchMatch>)[.. g]);
 
-        for (int i = 0; i < _pageControls.Count; i++)
-        {
-            if (grouped.TryGetValue(i, out var pageMatches))
-            {
+        for (int i = 0; i < _pageControls.Count; i++) {
+            if (grouped.TryGetValue(i, out var pageMatches)) {
                 _pageControls[i].SetSearchHighlights(pageMatches, active);
             }
-            else
-            {
+            else {
                 _pageControls[i].SetSearchHighlights([], null);
             }
         }
     }
 
-    private void StepSearchMatch(int delta)
-    {
-        if (_searchMatches.Count == 0)
-        {
+    private void StepSearchMatch(int delta) {
+        if (_searchMatches.Count == 0) {
             return;
         }
 
@@ -1220,80 +1057,63 @@ public partial class MainWindow : Window
 
     // ==================== SELECTION, LINKS & CLIPBOARD ====================
 
-    private void PageControl_SelectionChanged(PdfPageControl page, string selectedText)
-    {
-        if (!string.IsNullOrEmpty(selectedText))
-        {
-            if (_selectedPageControl is not null && !ReferenceEquals(_selectedPageControl, page))
-            {
+    private void PageControl_SelectionChanged(PdfPageControl page, string selectedText) {
+        if (!string.IsNullOrEmpty(selectedText)) {
+            if (_selectedPageControl is not null && !ReferenceEquals(_selectedPageControl, page)) {
                 _selectedPageControl.ClearSelection(notify: false);
             }
 
             _selectedPageControl = page;
             StatusSelectionText.Text = $"{selectedText.Length} chars selected";
         }
-        else if (ReferenceEquals(_selectedPageControl, page))
-        {
+        else if (ReferenceEquals(_selectedPageControl, page)) {
             _selectedPageControl = null;
             StatusSelectionText.Text = string.Empty;
         }
     }
 
-    private void SelectAllOnPage(PdfPageControl page)
-    {
-        if (_selectedPageControl is not null && !ReferenceEquals(_selectedPageControl, page))
-        {
+    private void SelectAllOnPage(PdfPageControl page) {
+        if (_selectedPageControl is not null && !ReferenceEquals(_selectedPageControl, page)) {
             _selectedPageControl.ClearSelection(notify: false);
         }
 
         page.SelectAllText();
     }
 
-    private void ClearAllSelection()
-    {
+    private void ClearAllSelection() {
         _selectedPageControl?.ClearSelection();
         _selectedPageControl = null;
         StatusSelectionText.Text = string.Empty;
     }
 
-    private static void CopyTextToClipboard(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
+    private static void CopyTextToClipboard(string text) {
+        if (string.IsNullOrEmpty(text)) {
             return;
         }
 
-        try
-        {
+        try {
             Clipboard.SetText(text);
         }
-        catch
-        {
+        catch {
             // Clipboard can occasionally be locked by another process.
         }
     }
 
-    private void PageControl_LinkHovered(PdfLinkInfo? link)
-    {
+    private void PageControl_LinkHovered(PdfLinkInfo? link) {
         UpdateStatusBar(link);
     }
 
-    private void PageControl_LinkClicked(PdfLinkInfo link)
-    {
-        if (link.IsInternal && link.TargetPageIndex.HasValue)
-        {
+    private void PageControl_LinkClicked(PdfLinkInfo link) {
+        if (link.IsInternal && link.TargetPageIndex.HasValue) {
             ScrollToPage(link.TargetPageIndex.Value, recordHistory: true);
         }
-        else if (link.IsExternal && !string.IsNullOrWhiteSpace(link.Uri))
-        {
+        else if (link.IsExternal && !string.IsNullOrWhiteSpace(link.Uri)) {
             OpenSafeExternalUri(link.Uri);
         }
     }
 
-    private void OpenSafeExternalUri(string rawUri)
-    {
-        if (!Uri.TryCreate(rawUri, UriKind.Absolute, out Uri? uri))
-        {
+    private void OpenSafeExternalUri(string rawUri) {
+        if (!Uri.TryCreate(rawUri, UriKind.Absolute, out Uri? uri)) {
             return;
         }
 
@@ -1302,19 +1122,16 @@ public partial class MainWindow : Window
             uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
             uri.Scheme.Equals(Uri.UriSchemeMailto, StringComparison.OrdinalIgnoreCase);
 
-        if (!allowedScheme)
-        {
+        if (!allowedScheme) {
             MessageBox.Show(this, $"Blocked opening link with unsupported scheme:\n{rawUri}",
                 "Link Blocked", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        try
-        {
+        try {
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             MessageBox.Show(this, $"Could not open link:\n{ex.Message}",
                 "Open Link Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -1322,8 +1139,7 @@ public partial class MainWindow : Window
 
     // ==================== RECENT FILES UI ====================
 
-    private void RefreshRecentFilesUi()
-    {
+    private void RefreshRecentFilesUi() {
         var existing = _appState.RecentFiles
             .Where(r => File.Exists(r.FilePath))
             .Take(8)
@@ -1338,22 +1154,17 @@ public partial class MainWindow : Window
         WelcomeRecentPanel.Visibility = existing.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void RecentFilesButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void RecentFilesButton_Click(object sender, RoutedEventArgs e) {
         var menu = new ContextMenu();
         var existing = _appState.RecentFiles.Where(r => File.Exists(r.FilePath)).Take(10).ToList();
 
-        if (existing.Count == 0)
-        {
+        if (existing.Count == 0) {
             menu.Items.Add(new MenuItem { Header = "No recent documents", IsEnabled = false });
         }
-        else
-        {
-            foreach (RecentFileEntry entry in existing)
-            {
+        else {
+            foreach (RecentFileEntry entry in existing) {
                 string path = entry.FilePath;
-                var item = new MenuItem
-                {
+                var item = new MenuItem {
                     Header = $"{Path.GetFileName(path)}  (p. {entry.LastPageIndex + 1})",
                     ToolTip = path
                 };
@@ -1371,16 +1182,13 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
-    private void RecentFileItem_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement fe && fe.Tag is string path)
-        {
+    private void RecentFileItem_Click(object sender, RoutedEventArgs e) {
+        if (sender is FrameworkElement fe && fe.Tag is string path) {
             OpenPdfFile(path);
         }
     }
 
-    private void ClearRecentButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void ClearRecentButton_Click(object sender, RoutedEventArgs e) {
         _appState.RecentFiles.Clear();
         _stateService.Save(_appState);
         RefreshRecentFilesUi();
@@ -1388,15 +1196,12 @@ public partial class MainWindow : Window
 
     // ==================== PRINTING & PROPERTIES ====================
 
-    private void PrintDocument()
-    {
-        if (!_pdfService.IsOpen || _pdfService.PageCount == 0)
-        {
+    private void PrintDocument() {
+        if (!_pdfService.IsOpen || _pdfService.PageCount == 0) {
             return;
         }
 
-        var printDialog = new PrintDialog
-        {
+        var printDialog = new PrintDialog {
             UserPageRangeEnabled = true,
             MinPage = 1,
             MaxPage = (uint)_pdfService.PageCount,
@@ -1404,15 +1209,13 @@ public partial class MainWindow : Window
             PageRange = new PageRange(1, _pdfService.PageCount)
         };
 
-        if (printDialog.ShowDialog() != true)
-        {
+        if (printDialog.ShowDialog() != true) {
             return;
         }
 
         int startIdx = 0;
         int endIdx = _pdfService.PageCount - 1;
-        if (printDialog.PageRangeSelection == PageRangeSelection.UserPages)
-        {
+        if (printDialog.PageRangeSelection == PageRangeSelection.UserPages) {
             startIdx = Math.Clamp(printDialog.PageRange.PageFrom - 1, 0, _pdfService.PageCount - 1);
             endIdx = Math.Clamp(printDialog.PageRange.PageTo - 1, startIdx, _pdfService.PageCount - 1);
         }
@@ -1420,22 +1223,18 @@ public partial class MainWindow : Window
         var area = new Size(printDialog.PrintableAreaWidth, printDialog.PrintableAreaHeight);
         var paginator = new PdfPrintPaginator(_pdfService, area, startIdx, endIdx, _rotationQuarterTurns);
 
-        try
-        {
+        try {
             printDialog.PrintDocument(paginator, Path.GetFileName(_pdfService.FilePath));
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             MessageBox.Show(this, $"Printing failed:\n{ex.Message}", "Print Error",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
-    private void ShowPropertiesDialog()
-    {
+    private void ShowPropertiesDialog() {
         PdfDocumentProperties? props = _pdfService.GetProperties();
-        if (props is null)
-        {
+        if (props is null) {
             return;
         }
 
@@ -1445,60 +1244,48 @@ public partial class MainWindow : Window
 
     // ==================== EVENT HANDLERS ====================
 
-    private void OpenButton_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog
-        {
+    private void OpenButton_Click(object sender, RoutedEventArgs e) {
+        var dialog = new OpenFileDialog {
             Title = "Open PDF Document",
             Filter = "PDF Documents (*.pdf)|*.pdf|All Files (*.*)|*.*",
             CheckFileExists = true
         };
 
-        if (dialog.ShowDialog(this) == true)
-        {
+        if (dialog.ShowDialog(this) == true) {
             OpenPdfFile(dialog.FileName);
         }
     }
 
-    private void SidebarToggleButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void SidebarToggleButton_Click(object sender, RoutedEventArgs e) {
         if (_suppressUiEvents) return;
         _isSidebarOpen = SidebarToggleButton.IsChecked == true;
         ApplySidebarVisibility();
 
-        if (_pdfService.IsOpen)
-        {
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-            {
-                if (_fitMode != FitMode.Custom)
-                {
+        if (_pdfService.IsOpen) {
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => {
+                if (_fitMode != FitMode.Custom) {
                     RecalculateFitZoom();
                     ApplyPageLayoutMetrics();
                     UpdateStatusBar();
                     ScheduleVisiblePageRenders(forceRefresh: true);
                 }
 
-                if (_isSidebarOpen)
-                {
+                if (_isSidebarOpen) {
                     ScheduleVisibleThumbnailRenders(forceRefresh: false);
                 }
             });
         }
     }
 
-    private void ApplySidebarVisibility()
-    {
-        if (_isSidebarOpen)
-        {
+    private void ApplySidebarVisibility() {
+        if (_isSidebarOpen) {
             SidebarBorder.Visibility = Visibility.Visible;
             SidebarSplitter.Visibility = Visibility.Visible;
             SidebarColumn.MinWidth = 170;
             SidebarColumn.Width = new GridLength(_savedSidebarWidth > 170 ? _savedSidebarWidth : 250);
         }
-        else
-        {
-            if (SidebarColumn.ActualWidth >= 170)
-            {
+        else {
+            if (SidebarColumn.ActualWidth >= 170) {
                 _savedSidebarWidth = SidebarColumn.ActualWidth;
             }
 
@@ -1509,18 +1296,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void AgentPanelToggleButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void AgentPanelToggleButton_Click(object sender, RoutedEventArgs e) {
         if (_suppressUiEvents) return;
         _isAgentPanelOpen = AgentPanelToggleButton.IsChecked == true;
         ApplyAgentPanelVisibility();
 
-        if (_pdfService.IsOpen)
-        {
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-            {
-                if (_fitMode != FitMode.Custom)
-                {
+        if (_pdfService.IsOpen) {
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => {
+                if (_fitMode != FitMode.Custom) {
                     RecalculateFitZoom();
                     ApplyPageLayoutMetrics();
                     UpdateStatusBar();
@@ -1530,19 +1313,15 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ApplyAgentPanelVisibility()
-    {
-        if (_isAgentPanelOpen)
-        {
+    private void ApplyAgentPanelVisibility() {
+        if (_isAgentPanelOpen) {
             AgentPanelBorder.Visibility = Visibility.Visible;
             AgentSplitter.Visibility = Visibility.Visible;
             AgentPanelColumn.MinWidth = 260;
             AgentPanelColumn.Width = new GridLength(_savedAgentPanelWidth > 260 ? _savedAgentPanelWidth : 340);
         }
-        else
-        {
-            if (AgentPanelColumn.ActualWidth >= 260)
-            {
+        else {
+            if (AgentPanelColumn.ActualWidth >= 260) {
                 _savedAgentPanelWidth = AgentPanelColumn.ActualWidth;
             }
 
@@ -1553,174 +1332,138 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnChatMessageAdded()
-    {
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
-        {
-            if (ChatScrollViewer.Visibility == Visibility.Visible)
-            {
+    private void OnChatMessageAdded() {
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => {
+            if (ChatScrollViewer.Visibility == Visibility.Visible) {
                 ChatScrollViewer.ScrollToEnd();
             }
         });
     }
 
-    private void AgentTab_Changed(object sender, RoutedEventArgs e)
-    {
+    private void AgentTab_Changed(object sender, RoutedEventArgs e) {
         if (ChatScrollViewer is null || LogsTextBox is null) return;
 
         bool showChat = ChatTabRadio.IsChecked == true;
         ChatScrollViewer.Visibility = showChat ? Visibility.Visible : Visibility.Collapsed;
         LogsTextBox.Visibility = showChat ? Visibility.Collapsed : Visibility.Visible;
 
-        if (showChat)
-        {
+        if (showChat) {
             ChatScrollViewer.ScrollToEnd();
         }
-        else
-        {
+        else {
             LogsTextBox.ScrollToEnd();
         }
     }
 
-    private void LogsTextBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
+    private void LogsTextBox_TextChanged(object sender, TextChangedEventArgs e) {
         LogsTextBox.ScrollToEnd();
     }
 
-    private void MarkdownHost_Loaded(object sender, RoutedEventArgs e)
-    {
-        if (sender is Panel panel)
-        {
+    private void MarkdownHost_Loaded(object sender, RoutedEventArgs e) {
+        if (sender is Panel panel) {
             MarkdownRenderer.RenderInto(panel, panel.Tag as string);
         }
     }
 
-    private void MarkdownHost_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (sender is Panel panel)
-        {
+    private void MarkdownHost_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e) {
+        if (sender is Panel panel) {
             MarkdownRenderer.RenderInto(panel, panel.Tag as string);
         }
     }
 
-    private void CopyChatMessageMenuItem_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem { Tag: string text } && !string.IsNullOrEmpty(text))
-        {
+    private void CopyChatMessageMenuItem_Click(object sender, RoutedEventArgs e) {
+        if (sender is MenuItem { Tag: string text } && !string.IsNullOrEmpty(text)) {
             CopyTextToClipboard(text);
         }
     }
 
-    private void SidebarTab_Changed(object sender, RoutedEventArgs e)
-    {
+    private void SidebarTab_Changed(object sender, RoutedEventArgs e) {
         if (ThumbnailsListBox is null || OutlinePanel is null) return;
 
         bool showThumbnails = ThumbnailsTabRadio.IsChecked == true;
         ThumbnailsListBox.Visibility = showThumbnails ? Visibility.Visible : Visibility.Collapsed;
         OutlinePanel.Visibility = showThumbnails ? Visibility.Collapsed : Visibility.Visible;
 
-        if (showThumbnails)
-        {
+        if (showThumbnails) {
             ScheduleVisibleThumbnailRenders(forceRefresh: false);
         }
     }
 
-    private void ThumbnailsListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
+    private void ThumbnailsListBox_SelectionChanged(object sender, SelectionChangedEventArgs e) {
         if (_suppressUiEvents) return;
-        if (ThumbnailsListBox.SelectedItem is ThumbnailItem item && item.PageIndex != _currentPageIndex)
-        {
+        if (ThumbnailsListBox.SelectedItem is ThumbnailItem item && item.PageIndex != _currentPageIndex) {
             ScrollToPage(item.PageIndex, recordHistory: true);
         }
     }
 
-    private void ThumbnailsListBox_ScrollChanged(object sender, ScrollChangedEventArgs e)
-    {
+    private void ThumbnailsListBox_ScrollChanged(object sender, ScrollChangedEventArgs e) {
         ScheduleVisibleThumbnailRenders(forceRefresh: false);
     }
 
-    private void OutlineTreeView_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
-    {
-        if (e.NewValue is not PdfBookmarkItem bookmark)
-        {
+    private void OutlineTreeView_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e) {
+        if (e.NewValue is not PdfBookmarkItem bookmark) {
             return;
         }
 
-        if (bookmark.TargetPageIndex.HasValue)
-        {
+        if (bookmark.TargetPageIndex.HasValue) {
             ScrollToPage(bookmark.TargetPageIndex.Value, recordHistory: true);
         }
-        else if (!string.IsNullOrWhiteSpace(bookmark.ExternalUri))
-        {
+        else if (!string.IsNullOrWhiteSpace(bookmark.ExternalUri)) {
             OpenSafeExternalUri(bookmark.ExternalUri);
         }
     }
 
-    private void HistoryBackButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void HistoryBackButton_Click(object sender, RoutedEventArgs e) {
         if (_backHistory.Count == 0) return;
         _forwardHistory.Push(_currentPageIndex);
         ScrollToPage(_backHistory.Pop(), recordHistory: false, isExplicitJump: true);
     }
 
-    private void HistoryForwardButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void HistoryForwardButton_Click(object sender, RoutedEventArgs e) {
         if (_forwardHistory.Count == 0) return;
         _backHistory.Push(_currentPageIndex);
         ScrollToPage(_forwardHistory.Pop(), recordHistory: false, isExplicitJump: true);
     }
 
-    private void PrevPageButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_currentPageIndex > 0)
-        {
+    private void PrevPageButton_Click(object sender, RoutedEventArgs e) {
+        if (_currentPageIndex > 0) {
             ScrollToPage(_currentPageIndex - 1, recordHistory: false);
         }
     }
 
-    private void NextPageButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_currentPageIndex + 1 < _pdfService.PageCount)
-        {
+    private void NextPageButton_Click(object sender, RoutedEventArgs e) {
+        if (_currentPageIndex + 1 < _pdfService.PageCount) {
             ScrollToPage(_currentPageIndex + 1, recordHistory: false);
         }
     }
 
-    private void PageNumberTextBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
+    private void PageNumberTextBox_KeyDown(object sender, KeyEventArgs e) {
+        if (e.Key == Key.Enter) {
             CommitPageNumberInput();
             DocumentScrollViewer.Focus();
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape)
-        {
+        else if (e.Key == Key.Escape) {
             UpdateNavigationUi();
             DocumentScrollViewer.Focus();
             e.Handled = true;
         }
     }
 
-    private void PageNumberTextBox_LostFocus(object sender, RoutedEventArgs e)
-    {
+    private void PageNumberTextBox_LostFocus(object sender, RoutedEventArgs e) {
         CommitPageNumberInput();
     }
 
-    private void CommitPageNumberInput()
-    {
+    private void CommitPageNumberInput() {
         if (!_pdfService.IsOpen) return;
 
         if (int.TryParse(PageNumberTextBox.Text.Trim(), out int pageNum) &&
-            pageNum >= 1 && pageNum <= _pdfService.PageCount)
-        {
-            if (pageNum - 1 != _currentPageIndex)
-            {
+            pageNum >= 1 && pageNum <= _pdfService.PageCount) {
+            if (pageNum - 1 != _currentPageIndex) {
                 ScrollToPage(pageNum - 1, recordHistory: true);
             }
         }
-        else
-        {
+        else {
             UpdateNavigationUi();
         }
     }
@@ -1728,46 +1471,38 @@ public partial class MainWindow : Window
     private void ZoomOutButton_Click(object sender, RoutedEventArgs e) => ZoomOut();
     private void ZoomInButton_Click(object sender, RoutedEventArgs e) => ZoomIn();
 
-    private void ZoomComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
+    private void ZoomComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e) {
         if (_suppressUiEvents || ZoomComboBox.SelectedItem is not ComboBoxItem item) return;
         ApplyZoomText(item.Content?.ToString());
     }
 
-    private void ZoomComboBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
+    private void ZoomComboBox_KeyDown(object sender, KeyEventArgs e) {
+        if (e.Key == Key.Enter) {
             ApplyZoomText(ZoomComboBox.Text);
             DocumentScrollViewer.Focus();
             e.Handled = true;
         }
     }
 
-    private void ApplyZoomText(string? text)
-    {
+    private void ApplyZoomText(string? text) {
         if (string.IsNullOrWhiteSpace(text) || !_pdfService.IsOpen) return;
 
         string trimmed = text.Trim();
-        if (trimmed.Equals("Fit Width", StringComparison.OrdinalIgnoreCase))
-        {
+        if (trimmed.Equals("Fit Width", StringComparison.OrdinalIgnoreCase)) {
             SetFitMode(FitMode.FitWidth);
             return;
         }
 
-        if (trimmed.Equals("Fit Page", StringComparison.OrdinalIgnoreCase))
-        {
+        if (trimmed.Equals("Fit Page", StringComparison.OrdinalIgnoreCase)) {
             SetFitMode(FitMode.FitPage);
             return;
         }
 
         trimmed = trimmed.TrimEnd('%', ' ');
-        if (double.TryParse(trimmed, out double pct) && pct >= 10 && pct <= 500)
-        {
+        if (double.TryParse(trimmed, out double pct) && pct >= 10 && pct <= 500) {
             SetZoom(pct / 100.0);
         }
-        else
-        {
+        else {
             UpdateZoomUi();
         }
     }
@@ -1777,8 +1512,7 @@ public partial class MainWindow : Window
     private void RotateLeftButton_Click(object sender, RoutedEventArgs e) => RotatePages(-1);
     private void RotateRightButton_Click(object sender, RoutedEventArgs e) => RotatePages(1);
 
-    private void SinglePageToggleButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void SinglePageToggleButton_Click(object sender, RoutedEventArgs e) {
         if (_suppressUiEvents) return;
         _isSinglePageMode = SinglePageToggleButton.IsChecked == true;
         UpdateViewModeIcon();
@@ -1788,40 +1522,33 @@ public partial class MainWindow : Window
         ScheduleVisiblePageRenders(forceRefresh: false);
     }
 
-    private void FindToggleButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void FindToggleButton_Click(object sender, RoutedEventArgs e) {
         if (_suppressUiEvents) return;
-        if (FindToggleButton.IsChecked == true)
-        {
+        if (FindToggleButton.IsChecked == true) {
             OpenSearchBar();
         }
-        else
-        {
+        else {
             ClearSearchState(closeBar: true);
         }
     }
 
-    private void NightPaperToggleButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void NightPaperToggleButton_Click(object sender, RoutedEventArgs e) {
         if (_suppressUiEvents) return;
         _isNightReadingMode = NightPaperToggleButton.IsChecked == true;
-        if (_pdfService.IsOpen)
-        {
+        if (_pdfService.IsOpen) {
             ApplyPageLayoutMetrics();
             ScheduleVisiblePageRenders(forceRefresh: true);
             ScheduleVisibleThumbnailRenders(forceRefresh: true);
         }
     }
 
-    private void DarkThemeToggleButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void DarkThemeToggleButton_Click(object sender, RoutedEventArgs e) {
         if (_suppressUiEvents) return;
         _isDarkTheme = DarkThemeToggleButton.IsChecked == true;
         App.ApplyTheme(_isDarkTheme, _viewModel.IsAiModeEnabled);
     }
 
-    private void OverdriveButton_Click(object sender, RoutedEventArgs e)
-    {
+    private void OverdriveButton_Click(object sender, RoutedEventArgs e) {
         Point origin = OverdriveButton.TranslatePoint(
             new Point(OverdriveButton.ActualWidth / 2.0, OverdriveButton.ActualHeight / 2.0),
             OverdriveFxCanvas);
@@ -1829,13 +1556,11 @@ public partial class MainWindow : Window
         bool turningOn = !_viewModel.IsAiModeEnabled;
         _viewModel.IsAiModeEnabled = turningOn;
 
-        if (turningOn)
-        {
+        if (turningOn) {
             _overdriveFx.PlayEngageExplosion(origin, () => App.ApplyTheme(_isDarkTheme, isOverdrive: true));
             _viewModel.TriggerRescoreIfDocumentOpen();
         }
-        else
-        {
+        else {
             _overdriveFx.PlayPowerDownPulse(origin, () => App.ApplyTheme(_isDarkTheme, isOverdrive: false));
         }
     }
@@ -1843,45 +1568,36 @@ public partial class MainWindow : Window
     private void PrintButton_Click(object sender, RoutedEventArgs e) => PrintDocument();
     private void PropertiesButton_Click(object sender, RoutedEventArgs e) => ShowPropertiesDialog();
 
-    private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
+    private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e) {
         _searchDebounceTimer.Stop();
         _searchDebounceTimer.Start();
     }
 
-    private void SearchDebounceTimer_Tick(object? sender, EventArgs e)
-    {
+    private void SearchDebounceTimer_Tick(object? sender, EventArgs e) {
         _searchDebounceTimer.Stop();
         RunSearchAsync();
     }
 
-    private void SearchTextBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            if (_searchDebounceTimer.IsEnabled)
-            {
+    private void SearchTextBox_KeyDown(object sender, KeyEventArgs e) {
+        if (e.Key == Key.Enter) {
+            if (_searchDebounceTimer.IsEnabled) {
                 _searchDebounceTimer.Stop();
                 RunSearchAsync();
             }
-            else
-            {
+            else {
                 StepSearchMatch(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1);
             }
 
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape)
-        {
+        else if (e.Key == Key.Escape) {
             ClearSearchState(closeBar: true);
             e.Handled = true;
         }
     }
 
-    private void SearchOption_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!string.IsNullOrEmpty(SearchTextBox.Text))
-        {
+    private void SearchOption_Changed(object sender, RoutedEventArgs e) {
+        if (!string.IsNullOrEmpty(SearchTextBox.Text)) {
             RunSearchAsync();
         }
     }
@@ -1890,8 +1606,7 @@ public partial class MainWindow : Window
     private void NextMatchButton_Click(object sender, RoutedEventArgs e) => StepSearchMatch(1);
     private void CloseSearchButton_Click(object sender, RoutedEventArgs e) => ClearSearchState(closeBar: true);
 
-    private void DocumentScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e)
-    {
+    private void DocumentScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e) {
         if (!_pdfService.IsOpen) return;
 
         UpdateCurrentPageFromScroll();
@@ -1899,16 +1614,13 @@ public partial class MainWindow : Window
         _renderDebounceTimer.Start();
     }
 
-    private void RenderDebounceTimer_Tick(object? sender, EventArgs e)
-    {
+    private void RenderDebounceTimer_Tick(object? sender, EventArgs e) {
         _renderDebounceTimer.Stop();
         ScheduleVisiblePageRenders(forceRefresh: false);
     }
 
-    private void DocumentScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (!_pdfService.IsOpen || _fitMode == FitMode.Custom)
-        {
+    private void DocumentScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e) {
+        if (!_pdfService.IsOpen || _fitMode == FitMode.Custom) {
             return;
         }
 
@@ -1918,31 +1630,24 @@ public partial class MainWindow : Window
         ScheduleVisiblePageRenders(forceRefresh: true);
     }
 
-    private void DocumentScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
-    {
+    private void DocumentScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e) {
         if (!_pdfService.IsOpen) return;
 
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
-        {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) {
             if (e.Delta > 0) ZoomIn();
             else ZoomOut();
             e.Handled = true;
         }
-        else if (_isSinglePageMode)
-        {
+        else if (_isSinglePageMode) {
             // At top/bottom edge in single-page mode, mouse wheel turns pages smoothly.
-            if (e.Delta < 0 && DocumentScrollViewer.VerticalOffset >= DocumentScrollViewer.ScrollableHeight - 1)
-            {
-                if (_currentPageIndex + 1 < _pdfService.PageCount)
-                {
+            if (e.Delta < 0 && DocumentScrollViewer.VerticalOffset >= DocumentScrollViewer.ScrollableHeight - 1) {
+                if (_currentPageIndex + 1 < _pdfService.PageCount) {
                     ScrollToPage(_currentPageIndex + 1, recordHistory: false);
                     e.Handled = true;
                 }
             }
-            else if (e.Delta > 0 && DocumentScrollViewer.VerticalOffset <= 1)
-            {
-                if (_currentPageIndex > 0)
-                {
+            else if (e.Delta > 0 && DocumentScrollViewer.VerticalOffset <= 1) {
+                if (_currentPageIndex > 0) {
                     ScrollToPage(_currentPageIndex - 1, recordHistory: false);
                     e.Handled = true;
                 }
@@ -1950,10 +1655,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private void DocumentScrollViewer_PreviewMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton == MouseButton.Middle)
-        {
+    private void DocumentScrollViewer_PreviewMouseDown(object sender, MouseButtonEventArgs e) {
+        if (e.ChangedButton == MouseButton.Middle) {
             _isMiddlePanning = true;
             _panStartPoint = e.GetPosition(DocumentScrollViewer);
             _panStartHOffset = DocumentScrollViewer.HorizontalOffset;
@@ -1964,10 +1667,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private void DocumentScrollViewer_PreviewMouseMove(object sender, MouseEventArgs e)
-    {
-        if (_isMiddlePanning)
-        {
+    private void DocumentScrollViewer_PreviewMouseMove(object sender, MouseEventArgs e) {
+        if (_isMiddlePanning) {
             Point current = e.GetPosition(DocumentScrollViewer);
             DocumentScrollViewer.ScrollToHorizontalOffset(_panStartHOffset - (current.X - _panStartPoint.X));
             DocumentScrollViewer.ScrollToVerticalOffset(_panStartVOffset - (current.Y - _panStartPoint.Y));
@@ -1975,10 +1676,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private void DocumentScrollViewer_PreviewMouseUp(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton == MouseButton.Middle && _isMiddlePanning)
-        {
+    private void DocumentScrollViewer_PreviewMouseUp(object sender, MouseButtonEventArgs e) {
+        if (e.ChangedButton == MouseButton.Middle && _isMiddlePanning) {
             _isMiddlePanning = false;
             DocumentScrollViewer.ReleaseMouseCapture();
             Cursor = Cursors.Arrow;
@@ -1986,198 +1685,157 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Window_DragOver(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetDataPresent(DataFormats.FileDrop) &&
+    private void Window_DragOver(object sender, DragEventArgs e) {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) &&
             e.Data.GetData(DataFormats.FileDrop) is string[] files &&
-            files.Any(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)))
-        {
-            e.Effects = DragDropEffects.Copy;
-        }
-        else
-        {
-            e.Effects = DragDropEffects.None;
-        }
+            files.Any(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
 
         e.Handled = true;
     }
 
-    private void Window_Drop(object sender, DragEventArgs e)
-    {
+    private void Window_Drop(object sender, DragEventArgs e) {
         if (e.Data.GetDataPresent(DataFormats.FileDrop) &&
-            e.Data.GetData(DataFormats.FileDrop) is string[] files)
-        {
+            e.Data.GetData(DataFormats.FileDrop) is string[] files) {
             string? pdf = files.FirstOrDefault(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
                           ?? files.FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(pdf))
-            {
+            if (!string.IsNullOrWhiteSpace(pdf)) {
                 OpenPdfFile(pdf);
             }
         }
     }
 
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e) {
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         bool alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
         bool typingInInput = Keyboard.FocusedElement is TextBox;
 
-        if (ctrl && e.Key == Key.O)
-        {
+        if (ctrl && e.Key == Key.O) {
             OpenButton_Click(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }
 
-        if (e.Key == Key.F9)
-        {
+        if (e.Key == Key.F9) {
             SidebarToggleButton.IsChecked = !_isSidebarOpen;
             SidebarToggleButton_Click(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }
 
-        if (e.Key == Key.F10 || (e.Key == Key.System && e.SystemKey == Key.F10))
-        {
+        if (e.Key == Key.F10 || (e.Key == Key.System && e.SystemKey == Key.F10)) {
             AgentPanelToggleButton.IsChecked = !_isAgentPanelOpen;
             AgentPanelToggleButton_Click(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }
 
-        if (!_pdfService.IsOpen)
-        {
+        if (!_pdfService.IsOpen) {
             return;
         }
 
-        if (ctrl && e.Key == Key.F)
-        {
+        if (ctrl && e.Key == Key.F) {
             OpenSearchBar();
             e.Handled = true;
         }
-        else if (e.Key == Key.F3)
-        {
-            if (_searchMatches.Count > 0)
-            {
+        else if (e.Key == Key.F3) {
+            if (_searchMatches.Count > 0) {
                 StepSearchMatch(shift ? -1 : 1);
             }
-            else
-            {
+            else {
                 OpenSearchBar();
             }
 
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.P)
-        {
+        else if (ctrl && e.Key == Key.P) {
             PrintDocument();
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.G)
-        {
+        else if (ctrl && e.Key == Key.G) {
             PageNumberTextBox.Focus();
             PageNumberTextBox.SelectAll();
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.R)
-        {
+        else if (ctrl && e.Key == Key.R) {
             RotatePages(shift ? -1 : 1);
             e.Handled = true;
         }
-        else if (ctrl && (e.Key == Key.OemPlus || e.Key == Key.Add))
-        {
+        else if (ctrl && (e.Key == Key.OemPlus || e.Key == Key.Add)) {
             ZoomIn();
             e.Handled = true;
         }
-        else if (ctrl && (e.Key == Key.OemMinus || e.Key == Key.Subtract))
-        {
+        else if (ctrl && (e.Key == Key.OemMinus || e.Key == Key.Subtract)) {
             ZoomOut();
             e.Handled = true;
         }
-        else if (ctrl && (e.Key == Key.D0 || e.Key == Key.NumPad0))
-        {
+        else if (ctrl && (e.Key == Key.D0 || e.Key == Key.NumPad0)) {
             SetZoom(1.0);
             e.Handled = true;
         }
-        else if (ctrl && (e.Key == Key.D1 || e.Key == Key.NumPad1))
-        {
+        else if (ctrl && (e.Key == Key.D1 || e.Key == Key.NumPad1)) {
             SetFitMode(FitMode.FitPage);
             e.Handled = true;
         }
-        else if (ctrl && (e.Key == Key.D2 || e.Key == Key.NumPad2))
-        {
+        else if (ctrl && (e.Key == Key.D2 || e.Key == Key.NumPad2)) {
             SetFitMode(FitMode.FitWidth);
             e.Handled = true;
         }
-        else if (alt && e.SystemKey == Key.Left)
-        {
+        else if (alt && e.SystemKey == Key.Left) {
             HistoryBackButton_Click(this, new RoutedEventArgs());
             e.Handled = true;
         }
-        else if (alt && e.SystemKey == Key.Right)
-        {
+        else if (alt && e.SystemKey == Key.Right) {
             HistoryForwardButton_Click(this, new RoutedEventArgs());
             e.Handled = true;
         }
-        else if (alt && e.SystemKey == Key.Enter)
-        {
+        else if (alt && e.SystemKey == Key.Enter) {
             ShowPropertiesDialog();
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.C && !typingInInput && _selectedPageControl?.HasSelection == true)
-        {
+        else if (ctrl && e.Key == Key.C && !typingInInput && _selectedPageControl?.HasSelection == true) {
             CopyTextToClipboard(_selectedPageControl.SelectedText);
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.A && !typingInInput && _currentPageIndex < _pageControls.Count)
-        {
+        else if (ctrl && e.Key == Key.A && !typingInInput && _currentPageIndex < _pageControls.Count) {
             SelectAllOnPage(_pageControls[_currentPageIndex]);
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape)
-        {
-            if (SearchBar.Visibility == Visibility.Visible)
-            {
+        else if (e.Key == Key.Escape) {
+            if (SearchBar.Visibility == Visibility.Visible) {
                 ClearSearchState(closeBar: true);
                 e.Handled = true;
             }
-            else if (_selectedPageControl?.HasSelection == true)
-            {
+            else if (_selectedPageControl?.HasSelection == true) {
                 ClearAllSelection();
                 e.Handled = true;
             }
         }
-        else if (!typingInInput && ctrl && e.Key == Key.Home)
-        {
+        else if (!typingInInput && ctrl && e.Key == Key.Home) {
             ScrollToPage(0, recordHistory: true);
             e.Handled = true;
         }
-        else if (!typingInInput && ctrl && e.Key == Key.End)
-        {
+        else if (!typingInInput && ctrl && e.Key == Key.End) {
             ScrollToPage(_pdfService.PageCount - 1, recordHistory: true);
             e.Handled = true;
         }
-        else if (!typingInInput && _isSinglePageMode && (e.Key == Key.PageDown || e.Key == Key.Right))
-        {
-            if (_currentPageIndex + 1 < _pdfService.PageCount)
-            {
+        else if (!typingInInput && _isSinglePageMode && (e.Key == Key.PageDown || e.Key == Key.Right)) {
+            if (_currentPageIndex + 1 < _pdfService.PageCount) {
                 ScrollToPage(_currentPageIndex + 1, recordHistory: false);
                 e.Handled = true;
             }
         }
-        else if (!typingInInput && _isSinglePageMode && (e.Key == Key.PageUp || e.Key == Key.Left))
-        {
-            if (_currentPageIndex > 0)
-            {
+        else if (!typingInInput && _isSinglePageMode && (e.Key == Key.PageUp || e.Key == Key.Left)) {
+            if (_currentPageIndex > 0) {
                 ScrollToPage(_currentPageIndex - 1, recordHistory: false);
                 e.Handled = true;
             }
         }
     }
 
-    private void Window_Closing(object? sender, CancelEventArgs e)
-    {
+    private void Window_Closing(object? sender, CancelEventArgs e) {
         _overdriveFx.Stop();
         _viewModel.ChatMessageAdded -= OnChatMessageAdded;
         _viewModel.Shutdown();
@@ -2186,20 +1844,16 @@ public partial class MainWindow : Window
         _readingContext.NotifyDocumentClosed();
     }
 
-    private static T? FindDescendant<T>(DependencyObject parent) where T : DependencyObject
-    {
+    private static T? FindDescendant<T>(DependencyObject parent) where T : DependencyObject {
         int count = VisualTreeHelper.GetChildrenCount(parent);
-        for (int i = 0; i < count; i++)
-        {
+        for (int i = 0; i < count; i++) {
             DependencyObject child = VisualTreeHelper.GetChild(parent, i);
-            if (child is T match)
-            {
+            if (child is T match) {
                 return match;
             }
 
             T? nested = FindDescendant<T>(child);
-            if (nested is not null)
-            {
+            if (nested is not null) {
                 return nested;
             }
         }

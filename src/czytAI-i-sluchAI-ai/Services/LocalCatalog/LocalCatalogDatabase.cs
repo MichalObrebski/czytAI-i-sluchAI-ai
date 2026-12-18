@@ -1,4 +1,5 @@
 using System.IO;
+
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
@@ -9,8 +10,7 @@ namespace czytAI_i_sluchAI_ai.Services.LocalCatalog;
 /// opens connections, knows the catalog summary, and maps rows to <see cref="LocalTrack"/>.
 /// Shared by <see cref="LocalTrackCatalog"/> and the SQL search strategies.
 /// </summary>
-public sealed class LocalCatalogDatabase
-{
+public sealed class LocalCatalogDatabase {
     /// <summary>
     /// Columns read into a <see cref="LocalTrack"/>, in the order of <see cref="TrackColumn"/>:
     /// artists are joined in credited order, genres as a comma-separated list.
@@ -33,16 +33,14 @@ public sealed class LocalCatalogDatabase
     private readonly string _connectionString;
     private readonly HashSet<string> _availableGenres;
 
-    private LocalCatalogDatabase(string connectionString, int trackCount, HashSet<string> availableGenres)
-    {
+    private LocalCatalogDatabase(string connectionString, int trackCount, HashSet<string> availableGenres) {
         _connectionString = connectionString;
         TrackCount = trackCount;
         _availableGenres = availableGenres;
     }
 
     /// <summary>Ordinals of <see cref="TrackColumnsSql"/>; must follow its column order.</summary>
-    private enum TrackColumn
-    {
+    private enum TrackColumn {
         TrackId,
         Name,
         Album,
@@ -71,15 +69,12 @@ public sealed class LocalCatalogDatabase
     public IReadOnlySet<string> AvailableGenres => _availableGenres;
 
     /// <summary>Opens the catalog database read-only and reads its summary (track count, genres).</summary>
-    public static LocalCatalogDatabase Open(string databasePath, ILogger? logger = null)
-    {
-        if (!File.Exists(databasePath))
-        {
+    public static LocalCatalogDatabase Open(string databasePath, ILogger? logger = null) {
+        if (!File.Exists(databasePath)) {
             throw new FileNotFoundException("Spotify catalog database not found.", databasePath);
         }
 
-        string connectionString = new SqliteConnectionStringBuilder
-        {
+        string connectionString = new SqliteConnectionStringBuilder {
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadOnly,
         }.ToString();
@@ -93,10 +88,8 @@ public sealed class LocalCatalogDatabase
         var availableGenres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         using var genresCommand = connection.CreateCommand();
         genresCommand.CommandText = "SELECT name FROM genres";
-        using (var reader = genresCommand.ExecuteReader())
-        {
-            while (reader.Read())
-            {
+        using (var reader = genresCommand.ExecuteReader()) {
+            while (reader.Read()) {
                 availableGenres.Add(reader.GetString(0));
             }
         }
@@ -111,11 +104,9 @@ public sealed class LocalCatalogDatabase
     internal SqliteConnection OpenConnection() => OpenConnection(_connectionString);
 
     /// <summary>Maps the columns of <see cref="TrackColumnsSql"/>.</summary>
-    internal static LocalTrack ReadTrack(SqliteDataReader reader)
-    {
+    internal static LocalTrack ReadTrack(SqliteDataReader reader) {
         var genres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!reader.IsDBNull((int)TrackColumn.Genres))
-        {
+        if (!reader.IsDBNull((int)TrackColumn.Genres)) {
             genres.UnionWith(reader.GetString((int)TrackColumn.Genres).Split(',', StringSplitOptions.RemoveEmptyEntries));
         }
 
@@ -142,8 +133,7 @@ public sealed class LocalCatalogDatabase
             Genres: genres);
     }
 
-    private static SqliteConnection OpenConnection(string connectionString)
-    {
+    private static SqliteConnection OpenConnection(string connectionString) {
         var connection = new SqliteConnection(connectionString);
         connection.Open();
         return connection;

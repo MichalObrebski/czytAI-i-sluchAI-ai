@@ -6,25 +6,21 @@ namespace czytAI_i_sluchAI_ai.Infrastructure.Logging;
 /// Forwards formatted log lines to a callback. Knows nothing about WPF:
 /// the caller decides where the lines go (a window, a file, a test).
 /// </summary>
-public sealed class CallbackLoggerProvider : ILoggerProvider
-{
+public sealed class CallbackLoggerProvider : ILoggerProvider {
     private readonly Action<string> _write;
     private readonly LogLevel _minimumLevel;
 
-    public CallbackLoggerProvider(Action<string> write, LogLevel minimumLevel = LogLevel.Information)
-    {
+    public CallbackLoggerProvider(Action<string> write, LogLevel minimumLevel = LogLevel.Information) {
         _write = write ?? throw new ArgumentNullException(nameof(write));
         _minimumLevel = minimumLevel;
     }
 
     public ILogger CreateLogger(string categoryName) => new CallbackLogger(this);
 
-    public void Dispose()
-    {
+    public void Dispose() {
     }
 
-    private sealed class CallbackLogger(CallbackLoggerProvider provider) : ILogger
-    {
+    private sealed class CallbackLogger(CallbackLoggerProvider provider) : ILogger {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) =>
@@ -35,15 +31,12 @@ public sealed class CallbackLoggerProvider : ILoggerProvider
             EventId eventId,
             TState state,
             Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            if (!IsEnabled(logLevel))
-            {
+            Func<TState, Exception?, string> formatter) {
+            if (!IsEnabled(logLevel)) {
                 return;
             }
 
-            var level = logLevel switch
-            {
+            var level = logLevel switch {
                 LogLevel.Warning => "WARN",
                 LogLevel.Error or LogLevel.Critical => "ERROR",
                 _ => "INFO",

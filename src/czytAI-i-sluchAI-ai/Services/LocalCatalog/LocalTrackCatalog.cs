@@ -1,8 +1,9 @@
 using System.IO;
-using Microsoft.Extensions.Logging;
 
 using czytAI_i_sluchAI_ai.Services.LocalCatalog.Search;
 using czytAI_i_sluchAI_ai.Services.Spotify;
+
+using Microsoft.Extensions.Logging;
 
 namespace czytAI_i_sluchAI_ai.Services.LocalCatalog;
 
@@ -17,8 +18,7 @@ namespace czytAI_i_sluchAI_ai.Services.LocalCatalog;
 /// pass others to the constructor to search another way.
 /// </para>
 /// </summary>
-public sealed class LocalTrackCatalog
-{
+public sealed class LocalTrackCatalog {
     /// <summary>Most of the user's track ids and artist names looked up by <see cref="AnalyzeUserTracks"/>.</summary>
     private const int MaxAnalyzedTrackIds = 80;
     private const int MaxAnalyzedArtists = 40;
@@ -51,8 +51,7 @@ public sealed class LocalTrackCatalog
         LocalCatalogDatabase database,
         ITrackCandidateRetriever retriever,
         IEnumerable<ITrackReRanker> reRankers,
-        ITrackSelector selector)
-    {
+        ITrackSelector selector) {
         _database = database ?? throw new ArgumentNullException(nameof(database));
         _retriever = retriever ?? throw new ArgumentNullException(nameof(retriever));
         _reRankers = reRankers?.ToList() ?? throw new ArgumentNullException(nameof(reRankers));
@@ -73,8 +72,7 @@ public sealed class LocalTrackCatalog
     /// Opens the catalog database read-only with the default search: audio-feature distance
     /// in SQLite, taste re-ranking, soft exclusion of recent artists, and a diverse weighted sample.
     /// </summary>
-    public static LocalTrackCatalog Open(string databasePath, ILogger? logger = null)
-    {
+    public static LocalTrackCatalog Open(string databasePath, ILogger? logger = null) {
         var database = LocalCatalogDatabase.Open(databasePath, logger);
         return new LocalTrackCatalog(
             database,
@@ -83,11 +81,9 @@ public sealed class LocalTrackCatalog
             new DiverseWeightedSelector());
     }
 
-    public bool TryGetById(string trackIdOrUri, out LocalTrack track)
-    {
+    public bool TryGetById(string trackIdOrUri, out LocalTrack track) {
         track = default!;
-        if (string.IsNullOrWhiteSpace(trackIdOrUri))
-        {
+        if (string.IsNullOrWhiteSpace(trackIdOrUri)) {
             return false;
         }
 
@@ -97,8 +93,7 @@ public sealed class LocalTrackCatalog
 
         using var command = filter.CreateCommand(connection, $"SELECT {LocalCatalogDatabase.TrackColumnsSql} FROM tracks t {filter.Where}");
         using var reader = command.ExecuteReader();
-        if (!reader.Read())
-        {
+        if (!reader.Read()) {
             return false;
         }
 
@@ -112,8 +107,7 @@ public sealed class LocalTrackCatalog
     /// </summary>
     public CatalogTasteMatch AnalyzeUserTracks(
         IReadOnlyCollection<string> trackIds,
-        IReadOnlyCollection<string> artistNames)
-    {
+        IReadOnlyCollection<string> artistNames) {
         var normalizedTrackIds = trackIds
             .Select(SpotifyTrack.NormalizeId)
             .Where(id => id.Length > 0)
@@ -128,8 +122,7 @@ public sealed class LocalTrackCatalog
             .Take(MaxAnalyzedArtists)
             .ToList();
 
-        if (normalizedTrackIds.Count == 0 && lowerArtists.Count == 0)
-        {
+        if (normalizedTrackIds.Count == 0 && lowerArtists.Count == 0) {
             return new CatalogTasteMatch([], [], null, 0);
         }
 
@@ -137,13 +130,11 @@ public sealed class LocalTrackCatalog
         var filter = new TrackSqlFilter();
         var orConditions = new List<string>();
 
-        if (normalizedTrackIds.Count > 0)
-        {
+        if (normalizedTrackIds.Count > 0) {
             orConditions.Add($"t.track_id IN ({filter.BindAll(normalizedTrackIds)})");
         }
 
-        if (lowerArtists.Count > 0)
-        {
+        if (lowerArtists.Count > 0) {
             orConditions.Add($"""
                 t.id IN (SELECT ta.track_id
                            FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
@@ -168,28 +159,23 @@ public sealed class LocalTrackCatalog
         var allAcousticness = new List<float>();
         int matchedCount = 0;
 
-        while (reader.Read())
-        {
+        while (reader.Read()) {
             LocalTrack track = LocalCatalogDatabase.ReadTrack(reader);
             matchedCount++;
 
             string primaryArtist = SpotifyTrack.PrimaryArtistOf(track.Artists);
-            if (primaryArtist.Length > 0 && matchedArtists.Count < MaxMatchedArtists)
-            {
+            if (primaryArtist.Length > 0 && matchedArtists.Count < MaxMatchedArtists) {
                 matchedArtists.Add(primaryArtist);
             }
 
-            foreach (string genre in track.Genres)
-            {
-                if (_database.AvailableGenres.Contains(genre))
-                {
+            foreach (string genre in track.Genres) {
+                if (_database.AvailableGenres.Contains(genre)) {
                     genreCounts[genre] = genreCounts.GetValueOrDefault(genre) + 1;
                 }
             }
 
             allAcousticness.Add(track.Acousticness);
-            if (track.Instrumentalness >= CalmMinInstrumentalness)
-            {
+            if (track.Instrumentalness >= CalmMinInstrumentalness) {
                 calmAcousticness.Add(track.Acousticness);
             }
         }
@@ -212,13 +198,11 @@ public sealed class LocalTrackCatalog
     /// Finds tracks fitting the query: retrieves scored candidates, runs every re-ranker on
     /// them in order, and lets the selector pick the shortlist.
     /// </summary>
-    public IReadOnlyList<LocalTrack> Search(LocalCatalogQuery query)
-    {
+    public IReadOnlyList<LocalTrack> Search(LocalCatalogQuery query) {
         ArgumentNullException.ThrowIfNull(query);
 
         IReadOnlyList<ScoredTrack> ranked = _retriever.Retrieve(query);
-        foreach (ITrackReRanker reRanker in _reRankers)
-        {
+        foreach (ITrackReRanker reRanker in _reRankers) {
             ranked = reRanker.ReRank(ranked, query);
         }
 

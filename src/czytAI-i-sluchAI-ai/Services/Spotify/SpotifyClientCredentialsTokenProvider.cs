@@ -12,8 +12,7 @@ namespace czytAI_i_sluchAI_ai.Services.Spotify;
 /// tied to a user account, such as listing the user's devices or controlling playback.
 /// Tokens are valid for about an hour; a new one is requested automatically before that.
 /// </remarks>
-public sealed class SpotifyClientCredentialsTokenProvider : ISpotifyAccessTokenProvider
-{
+public sealed class SpotifyClientCredentialsTokenProvider : ISpotifyAccessTokenProvider {
     private const string TokenEndpoint = "https://accounts.spotify.com/api/token";
 
     // A token is renewed slightly before it expires, so it cannot run out mid-request.
@@ -29,8 +28,7 @@ public sealed class SpotifyClientCredentialsTokenProvider : ISpotifyAccessTokenP
     private string? _accessToken;
     private DateTimeOffset _accessTokenExpiresAt;
 
-    public SpotifyClientCredentialsTokenProvider(string clientId, string clientSecret, HttpClient httpClient)
-    {
+    public SpotifyClientCredentialsTokenProvider(string clientId, string clientSecret, HttpClient httpClient) {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientSecret);
 
@@ -39,18 +37,14 @@ public sealed class SpotifyClientCredentialsTokenProvider : ISpotifyAccessTokenP
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
     }
 
-    public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default, bool forceRefresh = false)
-    {
+    public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default, bool forceRefresh = false) {
         await _lock.WaitAsync(cancellationToken);
-        try
-        {
-            if (!forceRefresh && _accessToken is not null && DateTimeOffset.UtcNow < _accessTokenExpiresAt - ExpiryMargin)
-            {
+        try {
+            if (!forceRefresh && _accessToken is not null && DateTimeOffset.UtcNow < _accessTokenExpiresAt - ExpiryMargin) {
                 return _accessToken;
             }
 
-            using var content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
+            using var content = new FormUrlEncodedContent(new Dictionary<string, string> {
                 ["grant_type"] = "client_credentials",
                 ["client_id"] = _clientId,
                 ["client_secret"] = _clientSecret,
@@ -58,8 +52,7 @@ public sealed class SpotifyClientCredentialsTokenProvider : ISpotifyAccessTokenP
             using var response = await _httpClient.PostAsync(TokenEndpoint, content, cancellationToken);
             string body = await response.Content.ReadAsStringAsync(cancellationToken);
 
-            if (!response.IsSuccessStatusCode)
-            {
+            if (!response.IsSuccessStatusCode) {
                 throw new HttpRequestException($"Failed to get Spotify token ({(int)response.StatusCode}): {body}");
             }
 
@@ -69,8 +62,7 @@ public sealed class SpotifyClientCredentialsTokenProvider : ISpotifyAccessTokenP
             _accessTokenExpiresAt = DateTimeOffset.UtcNow.AddSeconds(json.RootElement.GetProperty("expires_in").GetInt32());
             return _accessToken;
         }
-        finally
-        {
+        finally {
             _lock.Release();
         }
     }

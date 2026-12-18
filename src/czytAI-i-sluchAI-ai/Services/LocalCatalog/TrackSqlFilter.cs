@@ -6,8 +6,7 @@ namespace czytAI_i_sluchAI_ai.Services.LocalCatalog;
 /// WHERE clause built from conditions on the <c>tracks t</c> table, with every value
 /// bound as a parameter (never spliced into the SQL text).
 /// </summary>
-internal sealed class TrackSqlFilter
-{
+internal sealed class TrackSqlFilter {
     private readonly List<string> _conditions = [];
     private readonly Dictionary<string, object> _parameters = [];
 
@@ -17,8 +16,7 @@ internal sealed class TrackSqlFilter
         : "WHERE " + string.Join("\n  AND ", _conditions.Select(c => $"({c})"));
 
     /// <summary>Registers a value and returns the parameter name to put in the SQL.</summary>
-    public string Bind(object value)
-    {
+    public string Bind(object value) {
         string name = $"$p{_parameters.Count}";
         _parameters.Add(name, value);
         return name;
@@ -33,13 +31,11 @@ internal sealed class TrackSqlFilter
     /// Adds the condition only if at least <paramref name="minimum"/> tracks still match
     /// with it, so a narrow filter never leaves too few tracks to choose from.
     /// </summary>
-    public bool AddIfAtLeast(SqliteConnection connection, string condition, int minimum)
-    {
+    public bool AddIfAtLeast(SqliteConnection connection, string condition, int minimum) {
         _conditions.Add(condition);
 
         using var command = CreateCommand(connection, $"SELECT COUNT(*) FROM tracks t {Where}");
-        if (Convert.ToInt32(command.ExecuteScalar()) < minimum)
-        {
+        if (Convert.ToInt32(command.ExecuteScalar()) < minimum) {
             _conditions.RemoveAt(_conditions.Count - 1);
             return false;
         }
@@ -51,12 +47,10 @@ internal sealed class TrackSqlFilter
     /// Creates a command with every registered parameter; SQLite ignores the ones the
     /// statement does not use.
     /// </summary>
-    public SqliteCommand CreateCommand(SqliteConnection connection, string sql)
-    {
+    public SqliteCommand CreateCommand(SqliteConnection connection, string sql) {
         var command = connection.CreateCommand();
         command.CommandText = sql;
-        foreach (var (name, value) in _parameters)
-        {
+        foreach (var (name, value) in _parameters) {
             command.Parameters.AddWithValue(name, value);
         }
 

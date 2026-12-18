@@ -6,17 +6,14 @@ namespace czytAI_i_sluchAI_ai.PdfReader.Services;
 /// Builds the agent prompts for automatic soundtrack scoring of the PDF lookahead window,
 /// and formats page ranges for prompts, status lines and logs.
 /// </summary>
-internal static class SoundtrackPromptBuilder
-{
+internal static class SoundtrackPromptBuilder {
     /// <summary>Prompt for a fresh start: new PDF, jump to another section, or manual re-score.</summary>
     public static string BuildFreshStartPrompt(
         string triggerReason,
         int currentPageIndex,
         IReadOnlyList<int> windowIndices,
-        string extractedText)
-    {
-        string targetCountGuidance = windowIndices.Count switch
-        {
+        string extractedText) {
+        string targetCountGuidance = windowIndices.Count switch {
             <= 1 => "1 fitting track",
             2 => "2 complementary tracks forming a smooth arc",
             _ => "2 to 3 complementary tracks forming a cohesive soundtrack arc"
@@ -39,8 +36,7 @@ internal static class SoundtrackPromptBuilder
         int currentPageIndex,
         IReadOnlyList<int> windowIndices,
         IReadOnlyList<int> newPages,
-        string extractedText)
-    {
+        string extractedText) {
         var sb = new StringBuilder();
         sb.AppendLine($"Page turn update: reader is now on page {currentPageIndex + 1}; lookahead window covers {FormatPageRange(windowIndices)}; newly entered page(s): {FormatPageRange(newPages)}.");
         sb.AppendLine("The full text for the current page and the `(NEW)` page(s) is included below — do NOT call `read_pdf_pages`.");
@@ -57,22 +53,18 @@ internal static class SoundtrackPromptBuilder
     /// True when text extracted by <see cref="PdfReadingContext.ExtractPagesText"/> has
     /// selectable text under at least one of the <paramref name="newPages"/> marked as new.
     /// </summary>
-    public static bool HasNewPagesBody(string extracted, IReadOnlyList<int> newPages)
-    {
+    public static bool HasNewPagesBody(string extracted, IReadOnlyList<int> newPages) {
         var newHeaders = newPages.Select(p => $"--- Page {p + 1} (NEW) ---").ToHashSet(StringComparer.Ordinal);
         bool inNewSection = false;
 
-        foreach (string rawLine in extracted.Split('\n'))
-        {
+        foreach (string rawLine in extracted.Split('\n')) {
             string line = rawLine.Trim();
-            if (line.StartsWith("--- Page ", StringComparison.Ordinal))
-            {
+            if (line.StartsWith("--- Page ", StringComparison.Ordinal)) {
                 inNewSection = newHeaders.Contains(line);
                 continue;
             }
 
-            if (inNewSection && line.Length > 0 && line != "[No selectable text on this page]")
-            {
+            if (inNewSection && line.Length > 0 && line != "[No selectable text on this page]") {
                 return true;
             }
         }
@@ -81,15 +73,12 @@ internal static class SoundtrackPromptBuilder
     }
 
     /// <summary>Formats zero-based page indices as a 1-based range, such as "p. 3" or "p. 3-5".</summary>
-    public static string FormatPageRange(IReadOnlyList<int> zeroBasedPages)
-    {
-        if (zeroBasedPages.Count == 0)
-        {
+    public static string FormatPageRange(IReadOnlyList<int> zeroBasedPages) {
+        if (zeroBasedPages.Count == 0) {
             return "none";
         }
 
-        if (zeroBasedPages.Count == 1)
-        {
+        if (zeroBasedPages.Count == 1) {
             return $"p. {zeroBasedPages[0] + 1}";
         }
 

@@ -1,4 +1,5 @@
 using System.Net.Http;
+
 using czytAI_i_sluchAI_ai.Agents.Messages;
 using czytAI_i_sluchAI_ai.Agents.ModelClients;
 using czytAI_i_sluchAI_ai.Agents.Prompts;
@@ -12,16 +13,14 @@ namespace czytAI_i_sluchAI_ai.Agents;
 /// The model must be downloaded first (<c>ollama pull &lt;Model&gt;</c>) and has to support
 /// tool calling (look for the "tools" tag in the Ollama model library).
 /// </remarks>
-public sealed class LocalAgent : Agent
-{
+public sealed class LocalAgent : Agent {
     /// <summary>Ollama model name. Changing this constant switches the local model.</summary>
     public const string Model = "granite4.2:3b";
 
     private readonly OllamaChatModelClient _client;
 
     public LocalAgent(IEnumerable<IAgentTool> tools, ISystemPromptProvider systemPrompt, HttpClient httpClient)
-        : base(tools, systemPrompt)
-    {
+        : base(tools, systemPrompt) {
         _client = new OllamaChatModelClient(httpClient);
     }
 

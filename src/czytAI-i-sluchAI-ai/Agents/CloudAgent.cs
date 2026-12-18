@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Net.Http;
+
 using czytAI_i_sluchAI_ai.Agents.Messages;
 using czytAI_i_sluchAI_ai.Agents.ModelClients;
 using czytAI_i_sluchAI_ai.Agents.Prompts;
+
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -17,8 +19,7 @@ namespace czytAI_i_sluchAI_ai.Agents;
 /// model in <see cref="Models"/> takes over, and the unavailable one is skipped until its
 /// cooldown ends.
 /// </remarks>
-public sealed class CloudAgent : Agent
-{
+public sealed class CloudAgent : Agent {
     /// <summary>
     /// Models to use, the preferred one first; the rest are fallbacks. Editing this list
     /// switches the cloud model. The names must be ones the adapter's API knows, so switching
@@ -47,28 +48,23 @@ public sealed class CloudAgent : Agent
         IEnumerable<IAgentTool> tools,
         ISystemPromptProvider systemPrompt,
         ILogger<CloudAgent>? logger = null)
-        : base(tools, systemPrompt)
-    {
+        : base(tools, systemPrompt) {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _logger = logger ?? NullLogger<CloudAgent>.Instance;
     }
 
     public override string Description => $"cloud model {Models[0]} ({_client.ProviderName}, {Models.Count - 1} fallback models)";
 
-    protected override async Task<AgentMessage> CompleteAsync(IReadOnlyList<AgentMessage> conversation, CancellationToken cancellationToken)
-    {
+    protected override async Task<AgentMessage> CompleteAsync(IReadOnlyList<AgentMessage> conversation, CancellationToken cancellationToken) {
         string? lastError = null;
-        foreach (string model in OrderModelsToTry())
-        {
-            try
-            {
+        foreach (string model in OrderModelsToTry()) {
+            try {
                 var reply = await _client.CompleteAsync(model, conversation, Tools, cancellationToken);
                 _cooldownUntil.TryRemove(model, out _);
                 _lastWorkingModel = model;
                 return reply;
             }
-            catch (ModelUnavailableException ex)
-            {
+            catch (ModelUnavailableException ex) {
                 _cooldownUntil[model] = DateTimeOffset.UtcNow + ex.RetryAfter;
                 lastError = ex.Message;
                 _logger.LogWarning(
@@ -87,14 +83,13 @@ public sealed class CloudAgent : Agent
     /// The last working model first, then the rest in their configured order, leaving out
     /// models on cooldown. If all are on cooldown, the one whose cooldown ends first goes first.
     /// </summary>
-    private List<string> OrderModelsToTry()
-    {
+    private List<string> OrderModelsToTry() {
         var ordered = Models.OrderBy(model => model == _lastWorkingModel ? 0 : 1).ToList();
 
         var now = DateTimeOffset.UtcNow;
         var ready = ordered.Where(model => !_cooldownUntil.TryGetValue(model, out var until) || until <= now).ToList();
         return ready.Count > 0
             ? ready
-            : ordered.OrderBy(model => _cooldownUntil.GetValueOrDefault(model, DateTimeOffset.MinValue)).ToList();
+            : [.. ordered.OrderBy(model => _cooldownUntil.GetValueOrDefault(model, DateTimeOffset.MinValue))];
     }
 }

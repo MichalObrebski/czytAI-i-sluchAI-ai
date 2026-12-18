@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
+
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -18,8 +19,7 @@ namespace czytAI_i_sluchAI_ai.Services.Spotify;
 /// (Spotify is open but has not played anything recently), starting playback picks one of the
 /// user's devices by id; when Spotify is not open anywhere, it starts the desktop app first.
 /// </remarks>
-public sealed class SpotifyConnectPlayer : ISpotifyPlayer
-{
+public sealed class SpotifyConnectPlayer : ISpotifyPlayer {
     private const int MaxFlushSkips = 25;
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(350);
     private const int MaxPollsPerStep = 4;
@@ -39,49 +39,39 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
     /// <param name="deviceId">
     /// Device to play on. When empty, Spotify uses the device that is currently active.
     /// </param>
-    public SpotifyConnectPlayer(SpotifyWebApiClient api, string? deviceId = null, ILogger<SpotifyConnectPlayer>? logger = null)
-    {
+    public SpotifyConnectPlayer(SpotifyWebApiClient api, string? deviceId = null, ILogger<SpotifyConnectPlayer>? logger = null) {
         _api = api ?? throw new ArgumentNullException(nameof(api));
         _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim();
         _logger = logger ?? NullLogger<SpotifyConnectPlayer>.Instance;
     }
 
-    public async Task<PlaybackResult> PlayAsync(SpotifyTrack track, CancellationToken cancellationToken)
-    {
+    public async Task<PlaybackResult> PlayAsync(SpotifyTrack track, CancellationToken cancellationToken) {
         await _playbackLock.WaitAsync(cancellationToken);
-        try
-        {
+        try {
             return await PlayWithVerifiedQueueFlushLockedAsync([track], cancellationToken);
         }
-        finally
-        {
+        finally {
             _playbackLock.Release();
         }
     }
 
-    public async Task<PlaybackResult> PlayQueueAsync(IReadOnlyList<SpotifyTrack> tracks, CancellationToken cancellationToken)
-    {
-        if (tracks.Count == 0)
-        {
+    public async Task<PlaybackResult> PlayQueueAsync(IReadOnlyList<SpotifyTrack> tracks, CancellationToken cancellationToken) {
+        if (tracks.Count == 0) {
             return new PlaybackResult(false, "No tracks were provided to play.");
         }
 
         await _playbackLock.WaitAsync(cancellationToken);
-        try
-        {
+        try {
             return await PlayWithVerifiedQueueFlushLockedAsync(tracks, cancellationToken);
         }
-        finally
-        {
+        finally {
             _playbackLock.Release();
         }
     }
 
-    public async Task<PlaybackResult> QueueAsync(SpotifyTrack track, CancellationToken cancellationToken)
-    {
+    public async Task<PlaybackResult> QueueAsync(SpotifyTrack track, CancellationToken cancellationToken) {
         await _playbackLock.WaitAsync(cancellationToken);
-        try
-        {
+        try {
             string url = SpotifyWebApiClient.Endpoint($"me/player/queue?uri={Uri.EscapeDataString(track.AppUri)}")
                 + (_deviceId is null ? string.Empty : $"&device_id={Uri.EscapeDataString(_deviceId)}");
 
@@ -90,8 +80,7 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
                 cancellationToken);
 
             string label = track.Label;
-            if (response.IsSuccessStatusCode)
-            {
+            if (response.IsSuccessStatusCode) {
                 _queuedViaApiIds.Add(track.Id);
                 _logger.LogInformation("Spotify: queued {Track} ({Uri}) via Web API.", label, track.AppUri);
                 return new PlaybackResult(true, $"Queued {label} on Spotify.");
@@ -99,19 +88,15 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
 
             return await BuildErrorResultAsync(response, label, actionVerb: "queue", cancellationToken);
         }
-        finally
-        {
+        finally {
             _playbackLock.Release();
         }
     }
 
-    public async Task ClearQueueAsync(CancellationToken cancellationToken)
-    {
+    public async Task ClearQueueAsync(CancellationToken cancellationToken) {
         await _playbackLock.WaitAsync(cancellationToken);
-        try
-        {
-            if (_queuedViaApiIds.Count == 0)
-            {
+        try {
+            if (_queuedViaApiIds.Count == 0) {
                 return;
             }
 
@@ -120,12 +105,10 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
             while (state is not null
                 && state.QueueTrackIds.Count > 0
                 && _queuedViaApiIds.Contains(state.QueueTrackIds[0])
-                && flushed < MaxFlushSkips)
-            {
+                && flushed < MaxFlushSkips) {
                 _queuedViaApiIds.Remove(state.QueueTrackIds[0]);
                 SpotifyQueueState? updated = await SkipNextAndWaitAsync(state, cancellationToken);
-                if (updated is null)
-                {
+                if (updated is null) {
                     break;
                 }
 
@@ -134,33 +117,28 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
             }
 
             _queuedViaApiIds.Clear();
-            if (flushed > 0)
-            {
+            if (flushed > 0) {
                 _logger.LogInformation("Spotify: flushed {Count} queued track(s) from Spotify queue.", flushed);
             }
         }
-        finally
-        {
+        finally {
             _playbackLock.Release();
         }
     }
 
     private async Task<PlaybackResult> PlayWithVerifiedQueueFlushLockedAsync(
         IReadOnlyList<SpotifyTrack> tracks,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         SpotifyTrack first = tracks[0];
-        string[] finalUris = tracks.Select(t => t.AppUri).ToArray();
+        string[] finalUris = [.. tracks.Select(t => t.AppUri)];
         string[] probeUris;
         HashSet<string> expectedContextIds;
 
-        if (tracks.Count >= 2)
-        {
+        if (tracks.Count >= 2) {
             probeUris = finalUris;
             expectedContextIds = tracks.Skip(1).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         }
-        else
-        {
+        else {
             probeUris = [first.AppUri, first.AppUri];
             expectedContextIds = new HashSet<string>(StringComparer.Ordinal) { first.Id };
         }
@@ -168,16 +146,13 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
         // Device of this playback: the configured one, or one picked below when none is active.
         string? deviceId = _deviceId;
         var initialResponse = await SendPlayUrisAsync(probeUris, deviceId, cancellationToken);
-        try
-        {
+        try {
             // No active device: Spotify does not pick one by itself, so choose one and play there.
             // Once playback starts it is the active device, so later calls need no id.
-            if (initialResponse.StatusCode == HttpStatusCode.NotFound && deviceId is null)
-            {
+            if (initialResponse.StatusCode == HttpStatusCode.NotFound && deviceId is null) {
                 var device = await FindDeviceAsync(cancellationToken)
                     ?? await StartDesktopAppAndWaitForDeviceAsync(cancellationToken);
-                if (device is null)
-                {
+                if (device is null) {
                     return new PlaybackResult(false,
                         $"Could not play {first.Label}: Spotify is not open on any device. Open Spotify (desktop app, phone, or web player at open.spotify.com) and try again.");
                 }
@@ -188,48 +163,40 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
                 initialResponse = await SendPlayUrisAsync(probeUris, deviceId, cancellationToken);
             }
 
-            if (!initialResponse.IsSuccessStatusCode)
-            {
+            if (!initialResponse.IsSuccessStatusCode) {
                 return await BuildErrorResultAsync(initialResponse, first.Label, actionVerb: "play", cancellationToken);
             }
         }
-        finally
-        {
+        finally {
             initialResponse.Dispose();
         }
 
         SpotifyQueueState? state = null;
-        for (int poll = 0; poll < MaxPollsPerStep; poll++)
-        {
+        for (int poll = 0; poll < MaxPollsPerStep; poll++) {
             await Task.Delay(PollInterval, cancellationToken);
             state = await GetSpotifyQueueStateAsync(cancellationToken);
             if (state is not null
                 && (string.Equals(state.CurrentTrackId, first.Id, StringComparison.Ordinal)
-                    || state.QueueTrackIds.Any(expectedContextIds.Contains)))
-            {
+                    || state.QueueTrackIds.Any(expectedContextIds.Contains))) {
                 break;
             }
         }
 
         int flushed = 0;
-        if (state is not null)
-        {
-            while (flushed < MaxFlushSkips)
-            {
+        if (state is not null) {
+            while (flushed < MaxFlushSkips) {
                 int firstExpectedIdx = state.QueueTrackIds.FindIndex(expectedContextIds.Contains);
                 if (firstExpectedIdx == 0
                     || (firstExpectedIdx < 0 && state.QueueTrackIds.Count == 0)
                     || (firstExpectedIdx < 0
                         && tracks.Count >= 2
                         && state.CurrentTrackId is not null
-                        && expectedContextIds.Contains(state.CurrentTrackId)))
-                {
+                        && expectedContextIds.Contains(state.CurrentTrackId))) {
                     break;
                 }
 
                 SpotifyQueueState? updated = await SkipNextAndWaitAsync(state, cancellationToken);
-                if (updated is null)
-                {
+                if (updated is null) {
                     break;
                 }
 
@@ -240,26 +207,22 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
 
         _queuedViaApiIds.Clear();
 
-        if (flushed > 0 || tracks.Count == 1)
-        {
+        if (flushed > 0 || tracks.Count == 1) {
             using var finalResponse = await SendPlayUrisAsync(finalUris, deviceId, cancellationToken);
-            if (!finalResponse.IsSuccessStatusCode)
-            {
+            if (!finalResponse.IsSuccessStatusCode) {
                 return await BuildErrorResultAsync(finalResponse, first.Label, actionVerb: "play", cancellationToken);
             }
         }
 
         int upcomingCount = tracks.Count - 1;
-        if (flushed > 0)
-        {
+        if (flushed > 0) {
             _logger.LogInformation(
                 "Spotify: flushed {Flushed} stale track(s) from Spotify's queue; now playing {FirstTrack} with {Upcoming} upcoming track(s).",
                 flushed,
                 first.Label,
                 upcomingCount);
         }
-        else
-        {
+        else {
             _logger.LogInformation(
                 "Spotify: playing {FirstTrack} with {Upcoming} upcoming track(s) (queue verified clean).",
                 first.Label,
@@ -271,8 +234,7 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
             : new PlaybackResult(true, $"Now playing {first.Label} on Spotify.");
     }
 
-    private Task<HttpResponseMessage> SendPlayUrisAsync(string[] uris, string? deviceId, CancellationToken cancellationToken)
-    {
+    private Task<HttpResponseMessage> SendPlayUrisAsync(string[] uris, string? deviceId, CancellationToken cancellationToken) {
         string url = SpotifyWebApiClient.Endpoint("me/player/play")
             + (deviceId is null ? string.Empty : $"?device_id={Uri.EscapeDataString(deviceId)}");
 
@@ -285,14 +247,12 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
     /// The device to play on when none is active: this computer's app first, then any other
     /// device that accepts commands. Null when Spotify is not open anywhere.
     /// </summary>
-    private async Task<SpotifyDevice?> FindDeviceAsync(CancellationToken cancellationToken)
-    {
+    private async Task<SpotifyDevice?> FindDeviceAsync(CancellationToken cancellationToken) {
         using var response = await _api.SendAsync(
             () => new HttpRequestMessage(HttpMethod.Get, SpotifyWebApiClient.Endpoint("me/player/devices")),
             cancellationToken);
         string body = await response.Content.ReadAsStringAsync(cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
+        if (!response.IsSuccessStatusCode) {
             _logger.LogWarning("Spotify: listing devices failed with {StatusCode}. {Body}", (int)response.StatusCode, body);
             return null;
         }
@@ -314,10 +274,8 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
     /// <summary>
     /// Starts the Spotify desktop app, when installed, and waits until it shows up as a device.
     /// </summary>
-    private async Task<SpotifyDevice?> StartDesktopAppAndWaitForDeviceAsync(CancellationToken cancellationToken)
-    {
-        if (!SpotifyDesktopApp.IsInstalled())
-        {
+    private async Task<SpotifyDevice?> StartDesktopAppAndWaitForDeviceAsync(CancellationToken cancellationToken) {
+        if (!SpotifyDesktopApp.IsInstalled()) {
             return null;
         }
 
@@ -325,11 +283,9 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
         Process.Start(new ProcessStartInfo { FileName = "spotify:", UseShellExecute = true });
 
         var deadline = DateTime.UtcNow + DesktopAppStartTimeout;
-        while (DateTime.UtcNow < deadline)
-        {
+        while (DateTime.UtcNow < deadline) {
             await Task.Delay(DevicePollInterval, cancellationToken);
-            if (await FindDeviceAsync(cancellationToken) is { } device)
-            {
+            if (await FindDeviceAsync(cancellationToken) is { } device) {
                 return device;
             }
         }
@@ -340,15 +296,13 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
 
     private sealed record SpotifyDevice(string Id, string Name, string Type);
 
-    private async Task<SpotifyQueueState?> GetSpotifyQueueStateAsync(CancellationToken cancellationToken)
-    {
+    private async Task<SpotifyQueueState?> GetSpotifyQueueStateAsync(CancellationToken cancellationToken) {
         string url = SpotifyWebApiClient.Endpoint("me/player/queue");
         using var response = await _api.SendAsync(
             () => new HttpRequestMessage(HttpMethod.Get, url),
             cancellationToken);
 
-        if (!response.IsSuccessStatusCode)
-        {
+        if (!response.IsSuccessStatusCode) {
             string errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogWarning(
                 "Spotify: reading queue failed with {StatusCode} {Status}. {Body}",
@@ -359,8 +313,7 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
         }
 
         string body = await response.Content.ReadAsStringAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(body))
-        {
+        if (string.IsNullOrWhiteSpace(body)) {
             return null;
         }
 
@@ -371,23 +324,18 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
         if (root.TryGetProperty("currently_playing", out var currentEl)
             && currentEl.ValueKind == JsonValueKind.Object
             && currentEl.TryGetProperty("id", out var currentIdEl)
-            && currentIdEl.ValueKind == JsonValueKind.String)
-        {
+            && currentIdEl.ValueKind == JsonValueKind.String) {
             currentId = currentIdEl.GetString();
         }
 
         var queueIds = new List<string>();
-        if (root.TryGetProperty("queue", out var queueEl) && queueEl.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement item in queueEl.EnumerateArray())
-            {
+        if (root.TryGetProperty("queue", out var queueEl) && queueEl.ValueKind == JsonValueKind.Array) {
+            foreach (JsonElement item in queueEl.EnumerateArray()) {
                 if (item.ValueKind == JsonValueKind.Object
                     && item.TryGetProperty("id", out var itemIdEl)
-                    && itemIdEl.ValueKind == JsonValueKind.String)
-                {
+                    && itemIdEl.ValueKind == JsonValueKind.String) {
                     string? id = itemIdEl.GetString();
-                    if (!string.IsNullOrWhiteSpace(id))
-                    {
+                    if (!string.IsNullOrWhiteSpace(id)) {
                         queueIds.Add(id);
                     }
                 }
@@ -397,8 +345,7 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
         return new SpotifyQueueState(currentId, queueIds);
     }
 
-    private async Task<SpotifyQueueState?> SkipNextAndWaitAsync(SpotifyQueueState before, CancellationToken cancellationToken)
-    {
+    private async Task<SpotifyQueueState?> SkipNextAndWaitAsync(SpotifyQueueState before, CancellationToken cancellationToken) {
         string url = SpotifyWebApiClient.Endpoint("me/player/next")
             + (_deviceId is null ? string.Empty : $"?device_id={Uri.EscapeDataString(_deviceId)}");
 
@@ -406,8 +353,7 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
             () => new HttpRequestMessage(HttpMethod.Post, url),
             cancellationToken);
 
-        if (!response.IsSuccessStatusCode)
-        {
+        if (!response.IsSuccessStatusCode) {
             string errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogWarning(
                 "Spotify: queue flush skip failed with {StatusCode} {Status}. {Body}",
@@ -418,12 +364,10 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
         }
 
         SpotifyQueueState? latest = null;
-        for (int poll = 0; poll < MaxPollsPerStep; poll++)
-        {
+        for (int poll = 0; poll < MaxPollsPerStep; poll++) {
             await Task.Delay(PollInterval, cancellationToken);
             latest = await GetSpotifyQueueStateAsync(cancellationToken);
-            if (latest is null)
-            {
+            if (latest is null) {
                 return null;
             }
 
@@ -432,8 +376,7 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
                 || !string.Equals(
                     latest.QueueTrackIds.FirstOrDefault(),
                     before.QueueTrackIds.FirstOrDefault(),
-                    StringComparison.Ordinal))
-            {
+                    StringComparison.Ordinal)) {
                 return latest;
             }
         }
@@ -445,8 +388,7 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
         HttpResponseMessage response,
         string label,
         string actionVerb,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         string errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
         _logger.LogWarning(
             "Spotify: {Action} request failed with {StatusCode} {Status}. {Body}",
@@ -455,8 +397,7 @@ public sealed class SpotifyConnectPlayer : ISpotifyPlayer
             response.StatusCode,
             errorBody);
 
-        string message = response.StatusCode switch
-        {
+        string message = response.StatusCode switch {
             HttpStatusCode.NotFound =>
                 $"Could not {actionVerb} {label}: no active Spotify device found. Open Spotify on the device you want to play on (e.g. phone, speaker, or web player) and try again.",
             HttpStatusCode.Forbidden when errorBody.Contains("PREMIUM_REQUIRED", StringComparison.OrdinalIgnoreCase) =>

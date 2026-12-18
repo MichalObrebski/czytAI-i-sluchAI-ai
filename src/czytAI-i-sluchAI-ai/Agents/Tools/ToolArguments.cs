@@ -6,8 +6,7 @@ namespace czytAI_i_sluchAI_ai.Agents.Tools;
 /// Reads tool arguments sent by the model. A missing argument, or one of the wrong type,
 /// reads as null, so each tool only decides what to do when a value is absent.
 /// </summary>
-internal static class ToolArguments
-{
+internal static class ToolArguments {
     /// <summary>Trimmed text value; null when missing, not a string, or blank.</summary>
     public static string? GetString(this JsonElement arguments, string name) =>
         arguments.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
@@ -26,10 +25,8 @@ internal static class ToolArguments
             : null;
 
     /// <summary>Non-blank strings of an array argument; null when there are none.</summary>
-    public static List<string>? GetStringList(this JsonElement arguments, string name)
-    {
-        if (!arguments.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array)
-        {
+    public static List<string>? GetStringList(this JsonElement arguments, string name) {
+        if (!arguments.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array) {
             return null;
         }
 

@@ -8,8 +8,7 @@ namespace czytAI_i_sluchAI_ai.Services.Spotify;
 
 /// <summary>A Spotify track, identified by its Spotify id.</summary>
 /// <param name="Artist">Artist name(s), comma-separated; empty when unknown.</param>
-public sealed record SpotifyTrack(string Id, string Name, string Artist)
-{
+public sealed record SpotifyTrack(string Id, string Name, string Artist) {
     /// <summary>Name for messages, such as "'Clair de Lune' by Claude Debussy".</summary>
     public string Label => Artist.Length > 0 ? $"'{Name}' by {Artist}" : $"'{Name}'";
 
@@ -22,15 +21,13 @@ public sealed record SpotifyTrack(string Id, string Name, string Artist)
     /// <summary>First artist of a comma-separated list, such as "Artist A, Artist B".</summary>
     public string PrimaryArtist => PrimaryArtistOf(Artist);
 
-    public static string PrimaryArtistOf(string artists)
-    {
+    public static string PrimaryArtistOf(string artists) {
         int comma = artists.IndexOf(',');
         return (comma >= 0 ? artists[..comma] : artists).Trim();
     }
 
     /// <summary>Accepts both a bare id and a <c>spotify:track:</c> URI and returns the bare id.</summary>
-    public static string NormalizeId(string trackIdOrUri)
-    {
+    public static string NormalizeId(string trackIdOrUri) {
         const string prefix = "spotify:track:";
         string trimmed = trackIdOrUri.Trim();
         return trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? trimmed[prefix.Length..] : trimmed;
@@ -52,15 +49,13 @@ public sealed record SpotifyPlaybackSnapshot(
 /// <summary>
 /// Calls the Spotify Web API with a token from <see cref="ISpotifyAccessTokenProvider"/>.
 /// </summary>
-public sealed class SpotifyWebApiClient
-{
+public sealed class SpotifyWebApiClient {
     private const string ApiBase = "https://api.spotify.com/v1";
 
     private readonly HttpClient _httpClient;
     private readonly ISpotifyAccessTokenProvider _tokenProvider;
 
-    public SpotifyWebApiClient(HttpClient httpClient, ISpotifyAccessTokenProvider tokenProvider)
-    {
+    public SpotifyWebApiClient(HttpClient httpClient, ISpotifyAccessTokenProvider tokenProvider) {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _tokenProvider = tokenProvider ?? throw new ArgumentNullException(nameof(tokenProvider));
     }
@@ -69,30 +64,24 @@ public sealed class SpotifyWebApiClient
     /// Returns Spotify's search response for the best matching track, as raw JSON.
     /// Throws <see cref="HttpRequestException"/> when the API call fails.
     /// </summary>
-    public async Task<string> SearchTrackJsonAsync(string query, CancellationToken cancellationToken)
-    {
+    public async Task<string> SearchTrackJsonAsync(string query, CancellationToken cancellationToken) {
         // A single result keeps the response small; only the best match is ever used.
         string url = $"{ApiBase}/search?q={Uri.EscapeDataString(query)}&type=track&limit=1";
         using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), cancellationToken);
         string body = await response.Content.ReadAsStringAsync(cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new HttpRequestException($"Spotify search failed ({(int)response.StatusCode}): {body}");
-        }
-
-        return body;
+        return !response.IsSuccessStatusCode
+            ? throw new HttpRequestException($"Spotify search failed ({(int)response.StatusCode}): {body}")
+            : body;
     }
 
     /// <summary>
     /// Returns the best matching track, or null when nothing matches.
     /// Throws <see cref="HttpRequestException"/> when the API call fails.
     /// </summary>
-    public async Task<SpotifyTrack?> FindTrackAsync(string query, CancellationToken cancellationToken)
-    {
+    public async Task<SpotifyTrack?> FindTrackAsync(string query, CancellationToken cancellationToken) {
         using var json = JsonDocument.Parse(await SearchTrackJsonAsync(query, cancellationToken));
         var items = json.RootElement.GetProperty("tracks").GetProperty("items");
-        if (items.GetArrayLength() == 0)
-        {
+        if (items.GetArrayLength() == 0) {
             return null;
         }
 
@@ -110,11 +99,9 @@ public sealed class SpotifyWebApiClient
     /// <param name="createRequest">
     /// Builds the request; called again for the retry, because a request cannot be sent twice.
     /// </param>
-    public async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> createRequest, CancellationToken cancellationToken)
-    {
+    public async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> createRequest, CancellationToken cancellationToken) {
         var response = await SendWithTokenAsync(createRequest, forceRefresh: false, cancellationToken);
-        if (response.StatusCode != HttpStatusCode.Unauthorized)
-        {
+        if (response.StatusCode != HttpStatusCode.Unauthorized) {
             return response;
         }
 
@@ -129,40 +116,32 @@ public sealed class SpotifyWebApiClient
     public async Task<IReadOnlyList<SpotifyArtistProfile>> GetTopArtistsAsync(
         string timeRange,
         int limit,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         int clampedLimit = Math.Clamp(limit, 1, 50);
         string url = $"{ApiBase}/me/top/artists?time_range={Uri.EscapeDataString(timeRange)}&limit={clampedLimit}";
         using var json = await TryGetJsonAsync(url, cancellationToken);
         if (json is null
             || !json.RootElement.TryGetProperty("items", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-        {
+            || items.ValueKind != JsonValueKind.Array) {
             return [];
         }
 
         var artists = new List<SpotifyArtistProfile>();
-        foreach (JsonElement item in items.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object)
-            {
+        foreach (JsonElement item in items.EnumerateArray()) {
+            if (item.ValueKind != JsonValueKind.Object) {
                 continue;
             }
 
             string? id = TryGetString(item, "id");
             string? name = TryGetString(item, "name");
-            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name))
-            {
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name)) {
                 continue;
             }
 
             var genres = new List<string>();
-            if (item.TryGetProperty("genres", out var genresEl) && genresEl.ValueKind == JsonValueKind.Array)
-            {
-                foreach (JsonElement g in genresEl.EnumerateArray())
-                {
-                    if (g.ValueKind == JsonValueKind.String && g.GetString() is { Length: > 0 } genre)
-                    {
+            if (item.TryGetProperty("genres", out var genresEl) && genresEl.ValueKind == JsonValueKind.Array) {
+                foreach (JsonElement g in genresEl.EnumerateArray()) {
+                    if (g.ValueKind == JsonValueKind.String && g.GetString() is { Length: > 0 } genre) {
                         genres.Add(genre);
                     }
                 }
@@ -180,23 +159,19 @@ public sealed class SpotifyWebApiClient
     public async Task<IReadOnlyList<SpotifyTrack>> GetTopTracksAsync(
         string timeRange,
         int limit,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         int clampedLimit = Math.Clamp(limit, 1, 50);
         string url = $"{ApiBase}/me/top/tracks?time_range={Uri.EscapeDataString(timeRange)}&limit={clampedLimit}";
         using var json = await TryGetJsonAsync(url, cancellationToken);
         if (json is null
             || !json.RootElement.TryGetProperty("items", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-        {
+            || items.ValueKind != JsonValueKind.Array) {
             return [];
         }
 
         var tracks = new List<SpotifyTrack>();
-        foreach (JsonElement item in items.EnumerateArray())
-        {
-            if (TryParseTrack(item) is { } track)
-            {
+        foreach (JsonElement item in items.EnumerateArray()) {
+            if (TryParseTrack(item) is { } track) {
                 tracks.Add(track);
             }
         }
@@ -209,8 +184,7 @@ public sealed class SpotifyWebApiClient
     /// </summary>
     public async Task<IReadOnlyList<SpotifyTrack>> GetRecentlyPlayedTracksAsync(
         int limit,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         int clampedLimit = Math.Clamp(limit, 1, 50);
         string url = $"{ApiBase}/me/player/recently-played?limit={clampedLimit}";
         using var json = await TryGetJsonAsync(url, cancellationToken);
@@ -222,8 +196,7 @@ public sealed class SpotifyWebApiClient
     /// </summary>
     public async Task<IReadOnlyList<SpotifyTrack>> GetSavedTracksAsync(
         int limit,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         int clampedLimit = Math.Clamp(limit, 1, 50);
         string url = $"{ApiBase}/me/tracks?limit={clampedLimit}";
         using var json = await TryGetJsonAsync(url, cancellationToken);
@@ -235,30 +208,25 @@ public sealed class SpotifyWebApiClient
     /// </summary>
     public async Task<IReadOnlyList<SpotifyPlaylistSummary>> GetUserPlaylistsAsync(
         int limit,
-        CancellationToken cancellationToken)
-    {
+        CancellationToken cancellationToken) {
         int clampedLimit = Math.Clamp(limit, 1, 50);
         string url = $"{ApiBase}/me/playlists?limit={clampedLimit}";
         using var json = await TryGetJsonAsync(url, cancellationToken);
         if (json is null
             || !json.RootElement.TryGetProperty("items", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-        {
+            || items.ValueKind != JsonValueKind.Array) {
             return [];
         }
 
         var playlists = new List<SpotifyPlaylistSummary>();
-        foreach (JsonElement item in items.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object)
-            {
+        foreach (JsonElement item in items.EnumerateArray()) {
+            if (item.ValueKind != JsonValueKind.Object) {
                 continue;
             }
 
             string? id = TryGetString(item, "id");
             string? name = TryGetString(item, "name");
-            if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
-            {
+            if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name)) {
                 playlists.Add(new SpotifyPlaylistSummary(id, name));
             }
         }
@@ -269,18 +237,15 @@ public sealed class SpotifyWebApiClient
     /// <summary>
     /// Fetches the current playback state, or null when nothing is playing (204), non-track, or unavailable.
     /// </summary>
-    public async Task<SpotifyPlaybackSnapshot?> GetCurrentPlaybackAsync(CancellationToken cancellationToken)
-    {
+    public async Task<SpotifyPlaybackSnapshot?> GetCurrentPlaybackAsync(CancellationToken cancellationToken) {
         string url = $"{ApiBase}/me/player";
         using var json = await TryGetJsonAsync(url, cancellationToken);
-        if (json is null)
-        {
+        if (json is null) {
             return null;
         }
 
         var root = json.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-        {
+        if (root.ValueKind != JsonValueKind.Object) {
             return null;
         }
 
@@ -291,8 +256,7 @@ public sealed class SpotifyWebApiClient
             ? prog
             : 0;
 
-        if (!root.TryGetProperty("item", out var itemEl) || itemEl.ValueKind != JsonValueKind.Object)
-        {
+        if (!root.TryGetProperty("item", out var itemEl) || itemEl.ValueKind != JsonValueKind.Object) {
             return null;
         }
 
@@ -300,52 +264,37 @@ public sealed class SpotifyWebApiClient
             ? dur
             : 0;
 
-        if (TryParseTrack(itemEl) is not { } track)
-        {
-            return null;
-        }
-
-        return new SpotifyPlaybackSnapshot(track.Id, track.Name, track.Artist, progressMs, durationMs, isPlaying);
+        return TryParseTrack(itemEl) is not { } track
+            ? null
+            : new SpotifyPlaybackSnapshot(track.Id, track.Name, track.Artist, progressMs, durationMs, isPlaying);
     }
 
-    private async Task<JsonDocument?> TryGetJsonAsync(string url, CancellationToken cancellationToken)
-    {
+    private async Task<JsonDocument?> TryGetJsonAsync(string url, CancellationToken cancellationToken) {
         using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), cancellationToken);
-        if (response.StatusCode == HttpStatusCode.NoContent || !response.IsSuccessStatusCode)
-        {
+        if (response.StatusCode == HttpStatusCode.NoContent || !response.IsSuccessStatusCode) {
             return null;
         }
 
         string body = await response.Content.ReadAsStringAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(body))
-        {
-            return null;
-        }
-
-        return JsonDocument.Parse(body);
+        return string.IsNullOrWhiteSpace(body) ? null : JsonDocument.Parse(body);
     }
 
-    private static IReadOnlyList<SpotifyTrack> ParseWrappedTrackItems(JsonDocument? json)
-    {
+    private static IReadOnlyList<SpotifyTrack> ParseWrappedTrackItems(JsonDocument? json) {
         if (json is null
             || !json.RootElement.TryGetProperty("items", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-        {
+            || items.ValueKind != JsonValueKind.Array) {
             return [];
         }
 
         var tracks = new List<SpotifyTrack>();
-        foreach (JsonElement entry in items.EnumerateArray())
-        {
+        foreach (JsonElement entry in items.EnumerateArray()) {
             if (entry.ValueKind != JsonValueKind.Object
                 || !entry.TryGetProperty("track", out var trackEl)
-                || trackEl.ValueKind != JsonValueKind.Object)
-            {
+                || trackEl.ValueKind != JsonValueKind.Object) {
                 continue;
             }
 
-            if (TryParseTrack(trackEl) is { } track)
-            {
+            if (TryParseTrack(trackEl) is { } track) {
                 tracks.Add(track);
             }
         }
@@ -353,27 +302,21 @@ public sealed class SpotifyWebApiClient
         return tracks;
     }
 
-    private static SpotifyTrack? TryParseTrack(JsonElement trackEl)
-    {
-        if (trackEl.ValueKind != JsonValueKind.Object)
-        {
+    private static SpotifyTrack? TryParseTrack(JsonElement trackEl) {
+        if (trackEl.ValueKind != JsonValueKind.Object) {
             return null;
         }
 
         string? id = TryGetString(trackEl, "id");
         string? name = TryGetString(trackEl, "name");
-        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name))
-        {
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name)) {
             return null;
         }
 
         var artistNames = new List<string>();
-        if (trackEl.TryGetProperty("artists", out var artistsEl) && artistsEl.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement artistEl in artistsEl.EnumerateArray())
-            {
-                if (artistEl.ValueKind == JsonValueKind.Object && TryGetString(artistEl, "name") is { } artistName)
-                {
+        if (trackEl.TryGetProperty("artists", out var artistsEl) && artistsEl.ValueKind == JsonValueKind.Array) {
+            foreach (JsonElement artistEl in artistsEl.EnumerateArray()) {
+                if (artistEl.ValueKind == JsonValueKind.Object && TryGetString(artistEl, "name") is { } artistName) {
                     artistNames.Add(artistName);
                 }
             }
@@ -389,10 +332,8 @@ public sealed class SpotifyWebApiClient
     public async Task<IReadOnlyList<SpotifyTrack>> SearchTracksAsync(
         string query,
         int limit,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(query))
-        {
+        CancellationToken cancellationToken) {
+        if (string.IsNullOrWhiteSpace(query)) {
             return [];
         }
 
@@ -403,16 +344,13 @@ public sealed class SpotifyWebApiClient
             || !json.RootElement.TryGetProperty("tracks", out var tracksObj)
             || tracksObj.ValueKind != JsonValueKind.Object
             || !tracksObj.TryGetProperty("items", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-        {
+            || items.ValueKind != JsonValueKind.Array) {
             return [];
         }
 
         var tracks = new List<SpotifyTrack>();
-        foreach (JsonElement item in items.EnumerateArray())
-        {
-            if (TryParseTrack(item) is { } track)
-            {
+        foreach (JsonElement item in items.EnumerateArray()) {
+            if (TryParseTrack(item) is { } track) {
                 tracks.Add(track);
             }
         }
@@ -426,10 +364,8 @@ public sealed class SpotifyWebApiClient
     public async Task<IReadOnlyList<SpotifyTrack>> GetPlaylistTracksAsync(
         string playlistId,
         int limit,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(playlistId))
-        {
+        CancellationToken cancellationToken) {
+        if (string.IsNullOrWhiteSpace(playlistId)) {
             return [];
         }
 
@@ -445,29 +381,23 @@ public sealed class SpotifyWebApiClient
 
         if (doc is null
             || !doc.RootElement.TryGetProperty("items", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-        {
+            || items.ValueKind != JsonValueKind.Array) {
             return [];
         }
 
         var tracks = new List<SpotifyTrack>();
-        foreach (JsonElement entry in items.EnumerateArray())
-        {
-            if (entry.ValueKind != JsonValueKind.Object)
-            {
+        foreach (JsonElement entry in items.EnumerateArray()) {
+            if (entry.ValueKind != JsonValueKind.Object) {
                 continue;
             }
 
-            JsonElement trackEl = default;
-            bool hasTrack = (entry.TryGetProperty("item", out trackEl) && trackEl.ValueKind == JsonValueKind.Object)
+            bool hasTrack = (entry.TryGetProperty("item", out JsonElement trackEl) && trackEl.ValueKind == JsonValueKind.Object)
                 || (entry.TryGetProperty("track", out trackEl) && trackEl.ValueKind == JsonValueKind.Object);
-            if (!hasTrack)
-            {
+            if (!hasTrack) {
                 continue;
             }
 
-            if (TryParseTrack(trackEl) is { } track)
-            {
+            if (TryParseTrack(trackEl) is { } track) {
                 tracks.Add(track);
             }
         }
@@ -478,28 +408,20 @@ public sealed class SpotifyWebApiClient
     /// <summary>
     /// Extracts a Spotify playlist id from an open.spotify.com URL, <c>spotify:playlist:</c> URI, or bare id.
     /// </summary>
-    public static string? TryExtractPlaylistId(string? input)
-    {
-        if (string.IsNullOrWhiteSpace(input))
-        {
+    public static string? TryExtractPlaylistId(string? input) {
+        if (string.IsNullOrWhiteSpace(input)) {
             return null;
         }
 
         string trimmed = input.Trim();
         const string uriPrefix = "spotify:playlist:";
-        if (trimmed.StartsWith(uriPrefix, StringComparison.OrdinalIgnoreCase))
-        {
+        if (trimmed.StartsWith(uriPrefix, StringComparison.OrdinalIgnoreCase)) {
             string idPart = trimmed[uriPrefix.Length..].Split('?', '&', '#')[0].Trim();
             return IsValidSpotifyId(idPart) ? idPart : null;
         }
 
         var urlMatch = Regex.Match(trimmed, @"open\.spotify\.com/(?:intl-[a-z-]+/)?playlist/([A-Za-z0-9]{16,32})", RegexOptions.IgnoreCase);
-        if (urlMatch.Success)
-        {
-            return urlMatch.Groups[1].Value;
-        }
-
-        return IsValidSpotifyId(trimmed) ? trimmed : null;
+        return urlMatch.Success ? urlMatch.Groups[1].Value : IsValidSpotifyId(trimmed) ? trimmed : null;
     }
 
     private static bool IsValidSpotifyId(string value) =>
@@ -513,8 +435,7 @@ public sealed class SpotifyWebApiClient
     /// <summary>Full URL of a Web API endpoint, such as <c>me/player/play</c>.</summary>
     public static string Endpoint(string path) => $"{ApiBase}/{path}";
 
-    private async Task<HttpResponseMessage> SendWithTokenAsync(Func<HttpRequestMessage> createRequest, bool forceRefresh, CancellationToken cancellationToken)
-    {
+    private async Task<HttpResponseMessage> SendWithTokenAsync(Func<HttpRequestMessage> createRequest, bool forceRefresh, CancellationToken cancellationToken) {
         string token = await _tokenProvider.GetAccessTokenAsync(cancellationToken, forceRefresh);
         using var request = createRequest();
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

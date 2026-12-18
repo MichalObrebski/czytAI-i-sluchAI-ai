@@ -2,8 +2,7 @@ using System.Text.Json;
 
 namespace czytAI_i_sluchAI_ai.Agents.Messages;
 
-public enum AgentRole
-{
+public enum AgentRole {
     System,
     User,
     Assistant,
@@ -14,8 +13,7 @@ public enum AgentRole
 /// One message of a conversation, in a form that does not depend on any model API.
 /// Each model client translates these to and from its own wire format.
 /// </summary>
-public sealed record AgentMessage(AgentRole Role, string? Content)
-{
+public sealed record AgentMessage(AgentRole Role, string? Content) {
     /// <summary>Tools the model asked to call (assistant messages only).</summary>
     public IReadOnlyList<AgentToolCall> ToolCalls { get; init; } = [];
 
@@ -47,30 +45,21 @@ public sealed record AgentMessage(AgentRole Role, string? Content)
 /// <param name="Id">Identifier that links the tool's result to this call.</param>
 /// <param name="Name">Name of the tool, as declared by <see cref="IAgentTool.Name"/>.</param>
 /// <param name="Arguments">Arguments as a JSON object.</param>
-public sealed record AgentToolCall(string Id, string Name, JsonElement Arguments)
-{
+public sealed record AgentToolCall(string Id, string Name, JsonElement Arguments) {
     /// <summary>
     /// Normalizes tool arguments to a JSON object. Some APIs send them as an object,
     /// others as a string that contains JSON.
     /// </summary>
-    public static JsonElement ParseArguments(JsonElement arguments)
-    {
-        if (arguments.ValueKind == JsonValueKind.String)
-        {
+    public static JsonElement ParseArguments(JsonElement arguments) {
+        if (arguments.ValueKind == JsonValueKind.String) {
             using var document = JsonDocument.Parse(arguments.GetString() is { Length: > 0 } text ? text : "{}");
             return document.RootElement.Clone();
         }
 
-        if (arguments.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-        {
-            return EmptyArguments();
-        }
-
-        return arguments.Clone();
+        return arguments.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? EmptyArguments() : arguments.Clone();
     }
 
-    public static JsonElement EmptyArguments()
-    {
+    public static JsonElement EmptyArguments() {
         using var document = JsonDocument.Parse("{}");
         return document.RootElement.Clone();
     }

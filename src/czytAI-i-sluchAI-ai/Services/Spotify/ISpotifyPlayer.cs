@@ -8,8 +8,7 @@ public sealed record PlaybackResult(bool Started, string Message);
 /// Plays a Spotify track. Implementations differ in where and how the track plays, so the
 /// playback method can be switched in one place (App) without touching the tools.
 /// </summary>
-public interface ISpotifyPlayer
-{
+public interface ISpotifyPlayer {
     Task<PlaybackResult> PlayAsync(SpotifyTrack track, CancellationToken cancellationToken);
 
     Task<PlaybackResult> PlayQueueAsync(IReadOnlyList<SpotifyTrack> tracks, CancellationToken cancellationToken);

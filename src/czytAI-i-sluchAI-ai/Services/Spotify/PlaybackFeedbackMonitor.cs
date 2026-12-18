@@ -8,8 +8,7 @@ namespace czytAI_i_sluchAI_ai.Services.Spotify;
 /// listening through a queued track strengthens the artist's reading score, while manually
 /// skipping within 30 seconds demotes and excludes the track (ignoring app-initiated switches).
 /// </summary>
-public sealed class PlaybackFeedbackMonitor : IDisposable
-{
+public sealed class PlaybackFeedbackMonitor : IDisposable {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan AppChangeGracePeriod = TimeSpan.FromSeconds(12);
     private const int EarlySkipMaxProgressMs = 30_000;
@@ -19,7 +18,7 @@ public sealed class PlaybackFeedbackMonitor : IDisposable
     private readonly SoundtrackQueue _queue;
     private readonly UserTasteProfileService _tasteProfile;
     private readonly ILogger<PlaybackFeedbackMonitor> _logger;
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     private CancellationTokenSource? _cts;
     private DateTimeOffset _lastAppChangeUtc = DateTimeOffset.MinValue;
@@ -33,8 +32,7 @@ public sealed class PlaybackFeedbackMonitor : IDisposable
         SpotifyWebApiClient spotify,
         SoundtrackQueue queue,
         UserTasteProfileService tasteProfile,
-        ILogger<PlaybackFeedbackMonitor>? logger = null)
-    {
+        ILogger<PlaybackFeedbackMonitor>? logger = null) {
         _spotify = spotify ?? throw new ArgumentNullException(nameof(spotify));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _tasteProfile = tasteProfile ?? throw new ArgumentNullException(nameof(tasteProfile));
@@ -43,12 +41,9 @@ public sealed class PlaybackFeedbackMonitor : IDisposable
         _queue.Changed += OnQueueChanged;
     }
 
-    public void Start()
-    {
-        lock (_lock)
-        {
-            if (_disposed || _cts is not null)
-            {
+    public void Start() {
+        lock (_lock) {
+            if (_disposed || _cts is not null) {
                 return;
             }
 
@@ -57,11 +52,9 @@ public sealed class PlaybackFeedbackMonitor : IDisposable
         }
     }
 
-    public void Stop()
-    {
+    public void Stop() {
         CancellationTokenSource? toCancel;
-        lock (_lock)
-        {
+        lock (_lock) {
             toCancel = _cts;
             _cts = null;
         }
@@ -72,12 +65,9 @@ public sealed class PlaybackFeedbackMonitor : IDisposable
 
     public void ResetTracking() => ClearTrackingState();
 
-    public void Dispose()
-    {
-        lock (_lock)
-        {
-            if (_disposed)
-            {
+    public void Dispose() {
+        lock (_lock) {
+            if (_disposed) {
                 return;
             }
 
@@ -88,46 +78,36 @@ public sealed class PlaybackFeedbackMonitor : IDisposable
         Stop();
     }
 
-    private void OnQueueChanged()
-    {
-        lock (_lock)
-        {
+    private void OnQueueChanged() {
+        lock (_lock) {
             _lastAppChangeUtc = DateTimeOffset.UtcNow;
         }
     }
 
-    private async Task PollLoopAsync(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
+    private async Task PollLoopAsync(CancellationToken ct) {
+        while (!ct.IsCancellationRequested) {
+            try {
                 await Task.Delay(PollInterval, ct);
                 await PollOnceAsync(ct);
             }
-            catch (OperationCanceledException)
-            {
+            catch (OperationCanceledException) {
                 break;
             }
-            catch (Exception ex)
-            {
+            catch (Exception ex) {
                 _logger.LogDebug(ex, "Spotify feedback monitor tick failed.");
             }
         }
     }
 
-    private async Task PollOnceAsync(CancellationToken ct)
-    {
+    private async Task PollOnceAsync(CancellationToken ct) {
         IReadOnlyList<QueuedTrackItem> queueItems = _queue.GetItems();
-        if (queueItems.Count == 0)
-        {
+        if (queueItems.Count == 0) {
             ClearTrackingState();
             return;
         }
 
         SpotifyPlaybackSnapshot? snapshot = await _spotify.GetCurrentPlaybackAsync(ct);
-        if (snapshot is null || string.IsNullOrWhiteSpace(snapshot.TrackId))
-        {
+        if (snapshot is null || string.IsNullOrWhiteSpace(snapshot.TrackId)) {
             return;
         }
 
@@ -138,20 +118,16 @@ public sealed class PlaybackFeedbackMonitor : IDisposable
         SpotifyTrack? skippedTrackToRecord = null;
         SpotifyTrack? positiveTrackToRecord = null;
 
-        lock (_lock)
-        {
+        lock (_lock) {
             bool outsideGracePeriod = DateTimeOffset.UtcNow - _lastAppChangeUtc > AppChangeGracePeriod;
 
-            if (queuedMatch is not null)
-            {
-                if (_trackedTrack is null || !string.Equals(_trackedTrack.Id, queuedMatch.Id, StringComparison.Ordinal))
-                {
+            if (queuedMatch is not null) {
+                if (_trackedTrack is null || !string.Equals(_trackedTrack.Id, queuedMatch.Id, StringComparison.Ordinal)) {
                     if (_trackedTrack is not null
                         && _maxProgressMs < EarlySkipMaxProgressMs
                         && !_recordedPositive
                         && !_recordedNegative
-                        && outsideGracePeriod)
-                    {
+                        && outsideGracePeriod) {
                         skippedTrackToRecord = _trackedTrack;
                     }
 
@@ -160,26 +136,22 @@ public sealed class PlaybackFeedbackMonitor : IDisposable
                     _recordedPositive = false;
                     _recordedNegative = false;
                 }
-                else
-                {
+                else {
                     _maxProgressMs = Math.Max(_maxProgressMs, snapshot.ProgressMs);
                 }
 
                 if (!_recordedPositive
                     && snapshot.DurationMs >= EarlySkipMaxProgressMs
-                    && (_maxProgressMs >= snapshot.DurationMs * 0.70 || _maxProgressMs >= PositiveListenMinMs))
-                {
+                    && (_maxProgressMs >= snapshot.DurationMs * 0.70 || _maxProgressMs >= PositiveListenMinMs)) {
                     _recordedPositive = true;
                     positiveTrackToRecord = _trackedTrack;
                 }
             }
-            else if (_trackedTrack is not null)
-            {
+            else if (_trackedTrack is not null) {
                 if (_maxProgressMs < EarlySkipMaxProgressMs
                     && !_recordedPositive
                     && !_recordedNegative
-                    && outsideGracePeriod)
-                {
+                    && outsideGracePeriod) {
                     _recordedNegative = true;
                     skippedTrackToRecord = _trackedTrack;
                 }
@@ -191,16 +163,14 @@ public sealed class PlaybackFeedbackMonitor : IDisposable
             }
         }
 
-        if (skippedTrackToRecord is not null)
-        {
+        if (skippedTrackToRecord is not null) {
             _tasteProfile.RecordEarlySkip(skippedTrackToRecord);
             _logger.LogInformation(
                 "Spotify feedback: early skip detected for {Track} — adjusting reading taste profile.",
                 skippedTrackToRecord.Label);
         }
 
-        if (positiveTrackToRecord is not null)
-        {
+        if (positiveTrackToRecord is not null) {
             _tasteProfile.RecordPositiveListen(positiveTrackToRecord);
             _logger.LogInformation(
                 "Spotify feedback: positive reading listen for {Track}.",
@@ -208,10 +178,8 @@ public sealed class PlaybackFeedbackMonitor : IDisposable
         }
     }
 
-    private void ClearTrackingState()
-    {
-        lock (_lock)
-        {
+    private void ClearTrackingState() {
+        lock (_lock) {
             _trackedTrack = null;
             _maxProgressMs = 0;
             _recordedPositive = false;

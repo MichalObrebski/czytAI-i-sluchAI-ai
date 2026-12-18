@@ -1,6 +1,7 @@
 using System.IO;
 using System.Reflection;
 using System.Text;
+
 using czytAI_i_sluchAI_ai.Services.Spotify;
 
 namespace czytAI_i_sluchAI_ai.Agents.Prompts;
@@ -13,8 +14,7 @@ namespace czytAI_i_sluchAI_ai.Agents.Prompts;
 /// SystemPrompt.md is embedded in the executable (see the .csproj), so it always ships with
 /// the app. Editing it therefore requires a rebuild.
 /// </remarks>
-public sealed class SystemPromptProvider : ISystemPromptProvider
-{
+public sealed class SystemPromptProvider : ISystemPromptProvider {
     // The resource name is set to the bare file name by LogicalName in the .csproj.
     private const string ResourceName = "SystemPrompt.md";
 
@@ -28,8 +28,7 @@ public sealed class SystemPromptProvider : ISystemPromptProvider
         RecentTrackHistory history,
         SoundtrackQueue queue,
         UserTasteProfileService tasteProfile,
-        AiMusicCatalogService? aiCatalog = null)
-    {
+        AiMusicCatalogService? aiCatalog = null) {
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _tasteProfile = tasteProfile ?? throw new ArgumentNullException(nameof(tasteProfile));
@@ -41,32 +40,26 @@ public sealed class SystemPromptProvider : ISystemPromptProvider
         _basePrompt = reader.ReadToEnd();
     }
 
-    public string GetSystemPrompt()
-    {
+    public string GetSystemPrompt() {
         var sb = new StringBuilder(_basePrompt);
 
-        if (_tasteProfile.FormatInstrumentalConstraint() is { } instrumentalConstraint)
-        {
+        if (_tasteProfile.FormatInstrumentalConstraint() is { } instrumentalConstraint) {
             sb.AppendLine().AppendLine().Append(instrumentalConstraint);
         }
 
-        if (_aiCatalog?.FormatPromptConstraint(_tasteProfile.InstrumentalOnly) is { } aiConstraint)
-        {
+        if (_aiCatalog?.FormatPromptConstraint(_tasteProfile.InstrumentalOnly) is { } aiConstraint) {
             sb.AppendLine().AppendLine().Append(aiConstraint);
         }
 
-        if (_tasteProfile.FormatPromptContext() is { } tasteContext)
-        {
+        if (_tasteProfile.FormatPromptContext() is { } tasteContext) {
             sb.AppendLine().AppendLine().Append(tasteContext);
         }
 
-        if (_queue.FormatPromptContext() is { } queueContext)
-        {
+        if (_queue.FormatPromptContext() is { } queueContext) {
             sb.AppendLine().AppendLine().Append(queueContext);
         }
 
-        if (_history.FormatPromptContext() is { } recentTracks)
-        {
+        if (_history.FormatPromptContext() is { } recentTracks) {
             sb.AppendLine().AppendLine().Append(recentTracks);
         }
 

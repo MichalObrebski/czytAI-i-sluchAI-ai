@@ -6,22 +6,19 @@ namespace czytAI_i_sluchAI_ai.Core;
 /// Command that runs an asynchronous action. While the action runs, the command reports
 /// that it cannot execute, so the same action is never started twice at once.
 /// </summary>
-public sealed class AsyncRelayCommand : ICommand
-{
+public sealed class AsyncRelayCommand : ICommand {
     private readonly Func<Task> _execute;
     private readonly Func<bool>? _canExecute;
     private bool _isRunning;
 
-    public AsyncRelayCommand(Func<Task> execute, Func<bool>? canExecute = null)
-    {
+    public AsyncRelayCommand(Func<Task> execute, Func<bool>? canExecute = null) {
         _execute = execute ?? throw new ArgumentNullException(nameof(execute));
         _canExecute = canExecute;
     }
 
     // WPF re-queries CanExecute on user input; RaiseCanExecuteChanged covers changes
     // that happen without input, such as background work finishing.
-    public event EventHandler? CanExecuteChanged
-    {
+    public event EventHandler? CanExecuteChanged {
         add => CommandManager.RequerySuggested += value;
         remove => CommandManager.RequerySuggested -= value;
     }
@@ -32,21 +29,17 @@ public sealed class AsyncRelayCommand : ICommand
     /// Runs the action if the command can execute. Exceptions are expected to be handled
     /// inside the action; an unhandled one would crash the app, as with any async void method.
     /// </summary>
-    public async void Execute(object? parameter)
-    {
-        if (!CanExecute(parameter))
-        {
+    public async void Execute(object? parameter) {
+        if (!CanExecute(parameter)) {
             return;
         }
 
         _isRunning = true;
         RaiseCanExecuteChanged();
-        try
-        {
+        try {
             await _execute();
         }
-        finally
-        {
+        finally {
             _isRunning = false;
             RaiseCanExecuteChanged();
         }

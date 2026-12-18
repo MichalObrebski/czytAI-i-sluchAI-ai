@@ -1,4 +1,5 @@
 using System.Net.Http;
+
 using czytAI_i_sluchAI_ai.Agents.Messages;
 
 namespace czytAI_i_sluchAI_ai.Agents.ModelClients;
@@ -6,14 +7,12 @@ namespace czytAI_i_sluchAI_ai.Agents.ModelClients;
 /// <summary>
 /// Adapter for Ollama's native chat API (https://ollama.com), which supports tool calling.
 /// </summary>
-public sealed class OllamaChatModelClient : IChatModelClient
-{
+public sealed class OllamaChatModelClient : IChatModelClient {
     private const string ChatEndpoint = "http://localhost:11434/api/chat";
 
     private readonly HttpClient _httpClient;
 
-    public OllamaChatModelClient(HttpClient httpClient)
-    {
+    public OllamaChatModelClient(HttpClient httpClient) {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
     }
 
@@ -23,10 +22,8 @@ public sealed class OllamaChatModelClient : IChatModelClient
         string model,
         IReadOnlyList<AgentMessage> conversation,
         IReadOnlyList<IAgentTool> tools,
-        CancellationToken cancellationToken)
-    {
-        var body = new
-        {
+        CancellationToken cancellationToken) {
+        var body = new {
             model,
             messages = conversation.Select(ToOllamaMessage).ToArray(),
             tools = ChatApiJson.DeclareTools(tools),
@@ -39,18 +36,15 @@ public sealed class OllamaChatModelClient : IChatModelClient
         return ChatApiJson.ReadAssistantMessage(response.GetProperty("message"));
     }
 
-    private static object ToOllamaMessage(AgentMessage message) => message.Role switch
-    {
+    private static object ToOllamaMessage(AgentMessage message) => message.Role switch {
         AgentRole.System => new { role = "system", content = message.Content ?? string.Empty },
         AgentRole.User => new { role = "user", content = message.Content ?? string.Empty },
 
         // Ollama sends arguments as a JSON object (not a string) and expects them back the same way.
-        AgentRole.Assistant => new
-        {
+        AgentRole.Assistant => new {
             role = "assistant",
             content = message.Content ?? string.Empty,
-            tool_calls = message.ToolCalls.Select(call => new
-            {
+            tool_calls = message.ToolCalls.Select(call => new {
                 function = new { name = call.Name, arguments = call.Arguments },
             }).ToArray(),
         },

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+
 using czytAI_i_sluchAI_ai.PdfReader.Models;
 
 namespace czytAI_i_sluchAI_ai.PdfReader.Services;
@@ -9,8 +10,7 @@ namespace czytAI_i_sluchAI_ai.PdfReader.Services;
 /// <summary>
 /// Prints PDF pages cleanly through WPF's PrintDialog by rendering each page at 300 DPI via PDFium.
 /// </summary>
-public sealed class PdfPrintPaginator : DocumentPaginator
-{
+public sealed class PdfPrintPaginator : DocumentPaginator {
     private const double PrintDpi = 300.0;
 
     private readonly PdfDocumentService _documentService;
@@ -24,8 +24,7 @@ public sealed class PdfPrintPaginator : DocumentPaginator
         Size printableAreaSize,
         int startPageIndex,
         int endPageIndexInclusive,
-        int rotationQuarterTurns)
-    {
+        int rotationQuarterTurns) {
         _documentService = documentService;
         _pageSize = printableAreaSize;
         _startPageIndex = Math.Clamp(startPageIndex, 0, Math.Max(0, documentService.PageCount - 1));
@@ -37,19 +36,16 @@ public sealed class PdfPrintPaginator : DocumentPaginator
     public override bool IsPageCountValid => true;
     public override int PageCount => _pageCount;
 
-    public override Size PageSize
-    {
+    public override Size PageSize {
         get => _pageSize;
         set => _pageSize = value;
     }
 
     public override IDocumentPaginatorSource? Source => null;
 
-    public override DocumentPage GetPage(int pageNumber)
-    {
+    public override DocumentPage GetPage(int pageNumber) {
         int pdfPageIndex = _startPageIndex + pageNumber;
-        if (pdfPageIndex < 0 || pdfPageIndex >= _documentService.PageCount)
-        {
+        if (pdfPageIndex < 0 || pdfPageIndex >= _documentService.PageCount) {
             return DocumentPage.Missing;
         }
 
@@ -70,12 +66,10 @@ public sealed class PdfPrintPaginator : DocumentPaginator
             forPrint: true);
 
         var visual = new DrawingVisual();
-        using (DrawingContext dc = visual.RenderOpen())
-        {
+        using (DrawingContext dc = visual.RenderOpen()) {
             dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, _pageSize.Width, _pageSize.Height));
 
-            if (bitmap is not null)
-            {
+            if (bitmap is not null) {
                 double scaleX = _pageSize.Width / (pdfWidthInches * 96.0);
                 double scaleY = _pageSize.Height / (pdfHeightInches * 96.0);
                 double fitScale = Math.Min(scaleX, scaleY);

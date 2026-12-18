@@ -1,14 +1,13 @@
 using System.Windows;
+
 using czytAI_i_sluchAI_ai.PdfReader.Models;
 
 namespace czytAI_i_sluchAI_ai.PdfReader.Views;
 
-public partial class PropertiesDialog : Window
-{
+public partial class PropertiesDialog : Window {
     private sealed record PropertyRow(string Label, string Value);
 
-    public PropertiesDialog(PdfDocumentProperties props)
-    {
+    public PropertiesDialog(PdfDocumentProperties props) {
         InitializeComponent();
 
         double widthMm = props.FirstPageWidthPoints * 25.4 / 72.0;
@@ -45,13 +44,11 @@ public partial class PropertiesDialog : Window
     private static string OrDash(string value) =>
         string.IsNullOrWhiteSpace(value) ? "—" : value;
 
-    private static string FormatSize(long bytes)
-    {
+    private static string FormatSize(long bytes) {
         if (bytes < 1024) return $"{bytes} B";
         double kb = bytes / 1024.0;
         if (kb < 1024) return $"{kb:0.#} KB";
         double mb = kb / 1024.0;
-        if (mb < 1024) return $"{mb:0.##} MB";
-        return $"{mb / 1024.0:0.##} GB";
+        return mb < 1024 ? $"{mb:0.##} MB" : $"{mb / 1024.0:0.##} GB";
     }
 }

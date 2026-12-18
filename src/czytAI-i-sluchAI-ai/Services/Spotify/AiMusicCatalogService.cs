@@ -2,13 +2,13 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace czytAI_i_sluchAI_ai.Services.Spotify;
 
-public enum AiMusicStyle
-{
+public enum AiMusicStyle {
     Any,
     Country,
     RockFolk,
@@ -33,13 +33,11 @@ public sealed record AiCatalogTrack(
 /// Manages a verified pool of AI-generated Spotify tracks built from a curated roster of
 /// confirmed AI-generated Spotify artists and optional user-provided public AI Spotify playlists.
 /// </summary>
-public sealed class AiMusicCatalogService
-{
+public sealed class AiMusicCatalogService {
     private const string CuratedSource = "curated_ai_artist";
     private const string PlaylistSource = "user_ai_playlist";
     private static readonly TimeSpan CacheTtl = TimeSpan.FromHours(24);
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
+    private static readonly JsonSerializerOptions JsonOptions = new() {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true
     };
@@ -52,7 +50,7 @@ public sealed class AiMusicCatalogService
     private readonly string _cachePath;
     private readonly ILogger<AiMusicCatalogService> _logger;
     private readonly SemaphoreSlim _loadLock = new(1, 1);
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     private readonly List<AiArtistEntry> _artists;
     private readonly HashSet<string> _artistNames;
@@ -73,8 +71,7 @@ public sealed class AiMusicCatalogService
         ILogger<AiMusicCatalogService>? logger = null,
         bool initialEnabled = false,
         AiMusicStyle initialStyle = AiMusicStyle.Any,
-        string? initialPlaylistsRaw = null)
-    {
+        string? initialPlaylistsRaw = null) {
         _spotify = spotify ?? throw new ArgumentNullException(nameof(spotify));
         _artistsRosterPath = artistsRosterPath ?? Path.Combine(AppContext.BaseDirectory, "Data", "ai_artists.json");
         _cachePath = cachePath ?? Path.Combine(
@@ -99,60 +96,47 @@ public sealed class AiMusicCatalogService
 
     public event Action? PoolUpdated;
 
-    public bool IsEnabled
-    {
+    public bool IsEnabled {
         get { lock (_lock) return _isEnabled; }
-        set
-        {
+        set {
             bool changed;
-            lock (_lock)
-            {
+            lock (_lock) {
                 changed = _isEnabled != value;
                 _isEnabled = value;
             }
 
-            if (changed)
-            {
+            if (changed) {
                 StateChanged?.Invoke();
             }
         }
     }
 
-    public AiMusicStyle SelectedStyle
-    {
+    public AiMusicStyle SelectedStyle {
         get { lock (_lock) return _selectedStyle; }
-        set
-        {
+        set {
             bool changed;
-            lock (_lock)
-            {
+            lock (_lock) {
                 changed = _selectedStyle != value;
                 _selectedStyle = value;
             }
 
-            if (changed)
-            {
+            if (changed) {
                 StateChanged?.Invoke();
             }
         }
     }
 
-    public string CustomPlaylistsRaw
-    {
+    public string CustomPlaylistsRaw {
         get { lock (_lock) return _customPlaylistsRaw; }
-        set
-        {
+        set {
             string normalized = value?.Trim() ?? string.Empty;
             bool changed;
             bool playlistsChanged = false;
-            lock (_lock)
-            {
+            lock (_lock) {
                 changed = !string.Equals(_customPlaylistsRaw, normalized, StringComparison.Ordinal);
-                if (changed)
-                {
+                if (changed) {
                     _customPlaylistsRaw = normalized;
-                    if (!string.Equals(_fetchedPlaylistsKey, ComputePlaylistsKey(normalized), StringComparison.Ordinal))
-                    {
+                    if (!string.Equals(_fetchedPlaylistsKey, ComputePlaylistsKey(normalized), StringComparison.Ordinal)) {
                         _pool.RemoveAll(t => string.Equals(t.Source, PlaylistSource, StringComparison.Ordinal));
                         RebuildIndexLocked();
                         _fetchedPlaylistsKey = string.Empty;
@@ -161,31 +145,24 @@ public sealed class AiMusicCatalogService
                 }
             }
 
-            if (changed)
-            {
+            if (changed) {
                 StateChanged?.Invoke();
             }
 
-            if (playlistsChanged)
-            {
+            if (playlistsChanged) {
                 PoolUpdated?.Invoke();
             }
         }
     }
 
-    public static AiMusicStyle ParseStyle(string? value, AiMusicStyle fallback = AiMusicStyle.Any)
-    {
-        if (!string.IsNullOrWhiteSpace(value)
-            && Enum.TryParse<AiMusicStyle>(value.Trim(), ignoreCase: true, out var parsed))
-        {
-            return parsed;
-        }
-
-        return fallback;
+    public static AiMusicStyle ParseStyle(string? value, AiMusicStyle fallback = AiMusicStyle.Any) {
+        return !string.IsNullOrWhiteSpace(value)
+            && Enum.TryParse<AiMusicStyle>(value.Trim(), ignoreCase: true, out var parsed)
+            ? parsed
+            : fallback;
     }
 
-    public static string GetStyleDisplayName(AiMusicStyle style) => style switch
-    {
+    public static string GetStyleDisplayName(AiMusicStyle style) => style switch {
         AiMusicStyle.Any => "Any AI Style",
         AiMusicStyle.Country => "Country",
         AiMusicStyle.RockFolk => "Rock & Folk",
@@ -197,8 +174,7 @@ public sealed class AiMusicCatalogService
         _ => "Any AI Style"
     };
 
-    public string GetChipLabel() => SelectedStyle switch
-    {
+    public string GetChipLabel() => SelectedStyle switch {
         AiMusicStyle.Any => "Overdrive",
         AiMusicStyle.Country => "Overdrive • Country",
         AiMusicStyle.RockFolk => "Overdrive • Rock & Folk",
@@ -210,18 +186,15 @@ public sealed class AiMusicCatalogService
         _ => "Overdrive"
     };
 
-    public async Task<int> EnsurePoolLoadedAsync(CancellationToken cancellationToken = default, bool forceRefresh = false)
-    {
+    public async Task<int> EnsurePoolLoadedAsync(CancellationToken cancellationToken = default, bool forceRefresh = false) {
         await _loadLock.WaitAsync(cancellationToken);
-        try
-        {
+        try {
             string rawPlaylists;
             DateTimeOffset lastSync;
             string fetchedKey;
             bool hasCurated;
 
-            lock (_lock)
-            {
+            lock (_lock) {
                 rawPlaylists = _customPlaylistsRaw;
                 lastSync = _lastCuratedSyncUtc;
                 fetchedKey = _fetchedPlaylistsKey;
@@ -237,67 +210,48 @@ public sealed class AiMusicCatalogService
                 || lastSync <= DateTimeOffset.UtcNow - CacheTtl;
             bool needPlaylists = forceRefresh || !string.Equals(fetchedKey, desiredKey, StringComparison.Ordinal);
 
-            if (!needCurated && !needPlaylists)
-            {
+            if (!needCurated && !needPlaylists) {
                 return GetPoolCount();
             }
 
             List<AiCatalogTrack> curatedTracks;
-            if (needCurated)
-            {
+            if (needCurated) {
                 curatedTracks = await FetchCuratedArtistTracksAsync(cancellationToken);
-                if (curatedTracks.Count > 0)
-                {
+                if (curatedTracks.Count > 0) {
                     lastSync = DateTimeOffset.UtcNow;
                 }
-                else
-                {
-                    lock (_lock)
-                    {
-                        curatedTracks = _pool
-                            .Where(t => string.Equals(t.Source, CuratedSource, StringComparison.Ordinal))
-                            .ToList();
+                else {
+                    lock (_lock) {
+                        curatedTracks = [.. _pool.Where(t => string.Equals(t.Source, CuratedSource, StringComparison.Ordinal))];
                     }
                 }
             }
-            else
-            {
-                lock (_lock)
-                {
-                    curatedTracks = _pool
-                        .Where(t => string.Equals(t.Source, CuratedSource, StringComparison.Ordinal))
-                        .ToList();
+            else {
+                lock (_lock) {
+                    curatedTracks = [.. _pool.Where(t => string.Equals(t.Source, CuratedSource, StringComparison.Ordinal))];
                 }
             }
 
             List<AiCatalogTrack> playlistTracks;
-            if (needPlaylists)
-            {
+            if (needPlaylists) {
                 playlistTracks = await FetchPlaylistTracksAsync(playlistIds, cancellationToken);
             }
-            else
-            {
-                lock (_lock)
-                {
-                    playlistTracks = _pool
-                        .Where(t => string.Equals(t.Source, PlaylistSource, StringComparison.Ordinal))
-                        .ToList();
+            else {
+                lock (_lock) {
+                    playlistTracks = [.. _pool.Where(t => string.Equals(t.Source, PlaylistSource, StringComparison.Ordinal))];
                 }
             }
 
             var merged = new List<AiCatalogTrack>(curatedTracks.Count + playlistTracks.Count);
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (AiCatalogTrack track in curatedTracks.Concat(playlistTracks))
-            {
+            foreach (AiCatalogTrack track in curatedTracks.Concat(playlistTracks)) {
                 string id = SpotifyTrack.NormalizeId(track.TrackId);
-                if (id.Length > 0 && seenIds.Add(id))
-                {
+                if (id.Length > 0 && seenIds.Add(id)) {
                     merged.Add(track with { TrackId = id });
                 }
             }
 
-            lock (_lock)
-            {
+            lock (_lock) {
                 _pool = merged;
                 RebuildIndexLocked();
                 _lastCuratedSyncUtc = lastSync;
@@ -316,8 +270,7 @@ public sealed class AiMusicCatalogService
             PoolUpdated?.Invoke();
             return merged.Count;
         }
-        finally
-        {
+        finally {
             _loadLock.Release();
         }
     }
@@ -328,65 +281,53 @@ public sealed class AiMusicCatalogService
         IReadOnlySet<string>? excludedTrackIds = null,
         IReadOnlySet<string>? excludedArtists = null,
         bool instrumentalOnly = false,
-        int limit = 10)
-    {
+        int limit = 10) {
         int clampedLimit = Math.Clamp(limit, 1, 20);
         AiMusicStyle style;
         List<AiCatalogTrack> snapshot;
 
-        lock (_lock)
-        {
+        lock (_lock) {
             style = _selectedStyle;
             snapshot = [.. _pool];
         }
 
-        List<AiCatalogTrack> candidates = style switch
-        {
-            AiMusicStyle.PlaylistsOnly => snapshot
-                .Where(t => string.Equals(t.Source, PlaylistSource, StringComparison.Ordinal))
-                .ToList(),
+        List<AiCatalogTrack> candidates = style switch {
+            AiMusicStyle.PlaylistsOnly => [.. snapshot.Where(t => string.Equals(t.Source, PlaylistSource, StringComparison.Ordinal))],
             AiMusicStyle.Any => snapshot,
             _ => SelectForSpecificStyle(snapshot, style)
         };
 
-        if (candidates.Count == 0)
-        {
+        if (candidates.Count == 0) {
             return [];
         }
 
         var filtered = excludedTrackIds is { Count: > 0 }
-            ? candidates.Where(t => !excludedTrackIds.Contains(SpotifyTrack.NormalizeId(t.TrackId))).ToList()
+            ? [.. candidates.Where(t => !excludedTrackIds.Contains(SpotifyTrack.NormalizeId(t.TrackId)))]
             : candidates;
 
-        if (filtered.Count == 0)
-        {
+        if (filtered.Count == 0) {
             filtered = candidates;
         }
 
         var queryTokens = Tokenize($"{moodOrStyle} {keywords}");
 
         var scored = filtered
-            .Select(track =>
-            {
+            .Select(track => {
                 double score = 0.0;
 
-                if (queryTokens.Count > 0)
-                {
+                if (queryTokens.Count > 0) {
                     string haystack = $"{track.TrackName} {track.Artists} {string.Join(' ', track.Genres)} {track.Mood}";
                     int hits = queryTokens.Count(tok => haystack.Contains(tok, StringComparison.OrdinalIgnoreCase));
                     score += hits * 2.5;
                 }
 
-                if (instrumentalOnly && track.Instrumental)
-                {
+                if (instrumentalOnly && track.Instrumental) {
                     score += 3.0;
                 }
 
-                if (excludedArtists is { Count: > 0 })
-                {
+                if (excludedArtists is { Count: > 0 }) {
                     string primary = SpotifyTrack.PrimaryArtistOf(track.Artists);
-                    if (primary.Length > 0 && excludedArtists.Contains(primary))
-                    {
+                    if (primary.Length > 0 && excludedArtists.Contains(primary)) {
                         score -= 4.0;
                     }
                 }
@@ -403,13 +344,10 @@ public sealed class AiMusicCatalogService
         return scored;
     }
 
-    public bool TryGetTrackById(string trackId, out SpotifyTrack track)
-    {
+    public bool TryGetTrackById(string trackId, out SpotifyTrack track) {
         string normalized = SpotifyTrack.NormalizeId(trackId);
-        lock (_lock)
-        {
-            if (_byTrackId.TryGetValue(normalized, out var found))
-            {
+        lock (_lock) {
+            if (_byTrackId.TryGetValue(normalized, out var found)) {
                 track = new SpotifyTrack(found.TrackId, found.TrackName, found.Artists);
                 return true;
             }
@@ -419,25 +357,19 @@ public sealed class AiMusicCatalogService
         return false;
     }
 
-    public bool IsAllowedInAiMode(SpotifyTrack track)
-    {
+    public bool IsAllowedInAiMode(SpotifyTrack track) {
         ArgumentNullException.ThrowIfNull(track);
         string normalized = SpotifyTrack.NormalizeId(track.Id);
 
-        lock (_lock)
-        {
-            if (normalized.Length > 0 && _byTrackId.ContainsKey(normalized))
-            {
+        lock (_lock) {
+            if (normalized.Length > 0 && _byTrackId.ContainsKey(normalized)) {
                 return true;
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(track.Artist))
-        {
-            foreach (string part in track.Artist.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                if (_artistNames.Contains(part))
-                {
+        if (!string.IsNullOrWhiteSpace(track.Artist)) {
+            foreach (string part in track.Artist.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+                if (_artistNames.Contains(part)) {
                     return true;
                 }
             }
@@ -446,13 +378,10 @@ public sealed class AiMusicCatalogService
         return false;
     }
 
-    public string GetPoolStatusSummary()
-    {
-        lock (_lock)
-        {
+    public string GetPoolStatusSummary() {
+        lock (_lock) {
             int playlistCount = ParsePlaylistIds(_customPlaylistsRaw).Count;
-            if (!_hasLoadedOnce && _pool.Count == 0)
-            {
+            if (!_hasLoadedOnce && _pool.Count == 0) {
                 return playlistCount > 0
                     ? $"AI pool loads on first score ({_artists.Count} artists • {playlistCount} playlist(s))"
                     : $"AI pool loads on first score ({_artists.Count} curated artists)";
@@ -467,8 +396,7 @@ public sealed class AiMusicCatalogService
                 .Count();
 
             string summary = $"AI pool: {_pool.Count} tracks • {distinctArtists} artists";
-            if (playlistCount > 0)
-            {
+            if (playlistCount > 0) {
                 int plTracks = _pool.Count - curatedTracks;
                 summary += $" • {playlistCount} playlist(s) ({plTracks} tracks)";
             }
@@ -477,18 +405,15 @@ public sealed class AiMusicCatalogService
         }
     }
 
-    public string? FormatPromptConstraint(bool instrumentalOnly)
-    {
+    public string? FormatPromptConstraint(bool instrumentalOnly) {
         AiMusicStyle style;
         bool enabled;
-        lock (_lock)
-        {
+        lock (_lock) {
             enabled = _isEnabled;
             style = _selectedStyle;
         }
 
-        if (!enabled)
-        {
+        if (!enabled) {
             return null;
         }
 
@@ -498,17 +423,14 @@ public sealed class AiMusicCatalogService
         sb.AppendLine("- NEVER call `search_local_catalog` or `search_spotify_track` while AI-mode is enabled; `search_ai_catalog` is your sole discovery tool.");
         sb.AppendLine("- Pick ONLY exact `track_id` values returned by `search_ai_catalog` when calling `start_soundtrack_queue`, `queue_spotify_song`, or `play_spotify_song`.");
 
-        if (style == AiMusicStyle.PlaylistsOnly)
-        {
+        if (style == AiMusicStyle.PlaylistsOnly) {
             sb.AppendLine("- Style is set to Custom Playlists Only: stay strictly within the tracks returned from the user's configured Spotify AI playlists.");
         }
-        else if (style != AiMusicStyle.Any)
-        {
+        else if (style != AiMusicStyle.Any) {
             sb.AppendLine($"- Honor the requested `{GetStyleDisplayName(style)}` AI music style even if the book's literal setting differs; pick the best mood/tempo fit within that style.");
         }
 
-        if (instrumentalOnly)
-        {
+        if (instrumentalOnly) {
             sb.AppendLine("- Instrumental-only is also enabled: prefer instrumental AI tracks if `search_ai_catalog` returns any; if the active AI style (such as Country) only contains vocal AI tracks, pick the calmest/least intrusive cut from `search_ai_catalog` and briefly mention that in one clause rather than switching to non-AI music.");
         }
 
@@ -516,54 +438,42 @@ public sealed class AiMusicCatalogService
         return sb.ToString().TrimEnd();
     }
 
-    private int GetPoolCount()
-    {
+    private int GetPoolCount() {
         lock (_lock) return _pool.Count;
     }
 
-    private static List<AiCatalogTrack> SelectForSpecificStyle(List<AiCatalogTrack> snapshot, AiMusicStyle style)
-    {
+    private static List<AiCatalogTrack> SelectForSpecificStyle(List<AiCatalogTrack> snapshot, AiMusicStyle style) {
         var curatedForStyle = snapshot
             .Where(t => string.Equals(t.Source, CuratedSource, StringComparison.Ordinal) && t.Style == style)
             .ToList();
 
-        if (curatedForStyle.Count > 0)
-        {
-            return curatedForStyle;
-        }
-
-        return snapshot
-            .Where(t => string.Equals(t.Source, PlaylistSource, StringComparison.Ordinal))
-            .ToList();
+        return curatedForStyle.Count > 0
+            ? curatedForStyle
+            : [.. snapshot.Where(t => string.Equals(t.Source, PlaylistSource, StringComparison.Ordinal))];
     }
 
-    private async Task<List<AiCatalogTrack>> FetchCuratedArtistTracksAsync(CancellationToken cancellationToken)
-    {
+    private async Task<List<AiCatalogTrack>> FetchCuratedArtistTracksAsync(CancellationToken cancellationToken) {
         var tasks = _artists.Select(artist => FetchArtistTracksAsync(artist, cancellationToken));
         var perArtist = await Task.WhenAll(tasks);
-        return perArtist.SelectMany(x => x).ToList();
+        return [.. perArtist.SelectMany(x => x)];
     }
 
-    private async Task<List<AiCatalogTrack>> FetchArtistTracksAsync(AiArtistEntry artist, CancellationToken cancellationToken)
-    {
-        try
-        {
+    private async Task<List<AiCatalogTrack>> FetchArtistTracksAsync(AiArtistEntry artist, CancellationToken cancellationToken) {
+        try {
             IReadOnlyList<SpotifyTrack> raw = await _spotify.SearchTracksAsync($"artist:\"{artist.Name}\"", 10, cancellationToken);
             List<SpotifyTrack> matched = FilterStrictArtistMatches(raw, artist.Name);
 
-            if (matched.Count == 0)
-            {
+            if (matched.Count == 0) {
                 raw = await _spotify.SearchTracksAsync(artist.Name, 10, cancellationToken);
                 matched = FilterStrictArtistMatches(raw, artist.Name);
             }
 
-            if (matched.Count == 0)
-            {
+            if (matched.Count == 0) {
                 _logger.LogDebug("AI catalog: no exact Spotify matches found for AI artist '{Artist}'.", artist.Name);
                 return [];
             }
 
-            return matched
+            return [.. matched
                 .Select(t => new AiCatalogTrack(
                     SpotifyTrack.NormalizeId(t.Id),
                     t.Name,
@@ -572,35 +482,27 @@ public sealed class AiMusicCatalogService
                     artist.Genres,
                     artist.Mood,
                     CuratedSource,
-                    artist.Instrumental))
-                .ToList();
+                    artist.Instrumental))];
         }
-        catch (OperationCanceledException)
-        {
+        catch (OperationCanceledException) {
             throw;
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "AI catalog: failed searching Spotify for AI artist '{Artist}'.", artist.Name);
             return [];
         }
     }
 
-    private async Task<List<AiCatalogTrack>> FetchPlaylistTracksAsync(List<string> playlistIds, CancellationToken cancellationToken)
-    {
-        if (playlistIds.Count == 0)
-        {
+    private async Task<List<AiCatalogTrack>> FetchPlaylistTracksAsync(List<string> playlistIds, CancellationToken cancellationToken) {
+        if (playlistIds.Count == 0) {
             return [];
         }
 
         var result = new List<AiCatalogTrack>();
-        foreach (string playlistId in playlistIds)
-        {
-            try
-            {
+        foreach (string playlistId in playlistIds) {
+            try {
                 var tracks = await _spotify.GetPlaylistTracksAsync(playlistId, 50, cancellationToken);
-                foreach (SpotifyTrack track in tracks)
-                {
+                foreach (SpotifyTrack track in tracks) {
                     result.Add(new AiCatalogTrack(
                         SpotifyTrack.NormalizeId(track.Id),
                         track.Name,
@@ -612,12 +514,10 @@ public sealed class AiMusicCatalogService
                         Instrumental: false));
                 }
             }
-            catch (OperationCanceledException)
-            {
+            catch (OperationCanceledException) {
                 throw;
             }
-            catch (Exception ex)
-            {
+            catch (Exception ex) {
                 _logger.LogWarning(ex, "AI catalog: failed loading playlist '{PlaylistId}'.", playlistId);
             }
         }
@@ -625,29 +525,23 @@ public sealed class AiMusicCatalogService
         return result;
     }
 
-    private static List<SpotifyTrack> FilterStrictArtistMatches(IReadOnlyList<SpotifyTrack> tracks, string targetArtistName)
-    {
-        return tracks
+    private static List<SpotifyTrack> FilterStrictArtistMatches(IReadOnlyList<SpotifyTrack> tracks, string targetArtistName) {
+        return [.. tracks
             .Where(t => !string.IsNullOrWhiteSpace(t.Id)
                 && t.Artist.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Any(a => string.Equals(a, targetArtistName, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
+                    .Any(a => string.Equals(a, targetArtistName, StringComparison.OrdinalIgnoreCase)))];
     }
 
-    private static List<string> ParsePlaylistIds(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
+    private static List<string> ParsePlaylistIds(string raw) {
+        if (string.IsNullOrWhiteSpace(raw)) {
             return [];
         }
 
         var ids = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string[] parts = raw.Split([',', ';', '\r', '\n', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (string part in parts)
-        {
-            if (SpotifyWebApiClient.TryExtractPlaylistId(part) is { } id && seen.Add(id))
-            {
+        foreach (string part in parts) {
+            if (SpotifyWebApiClient.TryExtractPlaylistId(part) is { } id && seen.Add(id)) {
                 ids.Add(id);
             }
         }
@@ -657,37 +551,27 @@ public sealed class AiMusicCatalogService
 
     private static string ComputePlaylistsKey(string raw) => string.Join("|", ParsePlaylistIds(raw));
 
-    private static List<string> Tokenize(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return [];
-        }
-
-        return text
+    private static List<string> Tokenize(string? text) {
+        return string.IsNullOrWhiteSpace(text)
+            ? []
+            : [.. text
             .Split(TokenSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(t => t.Length >= 3)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
-    private void RebuildIndexLocked()
-    {
+    private void RebuildIndexLocked() {
         _byTrackId = _pool
             .GroupBy(t => SpotifyTrack.NormalizeId(t.TrackId), StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
     }
 
-    private List<AiArtistEntry> LoadArtistsRoster()
-    {
-        try
-        {
-            if (File.Exists(_artistsRosterPath))
-            {
+    private List<AiArtistEntry> LoadArtistsRoster() {
+        try {
+            if (File.Exists(_artistsRosterPath)) {
                 string json = File.ReadAllText(_artistsRosterPath);
                 var parsed = JsonSerializer.Deserialize<List<AiArtistJsonDto>>(json, JsonOptions);
-                if (parsed is { Count: > 0 })
-                {
+                if (parsed is { Count: > 0 }) {
                     var entries = parsed
                         .Where(a => !string.IsNullOrWhiteSpace(a.Name))
                         .Select(a => new AiArtistEntry(
@@ -697,15 +581,13 @@ public sealed class AiMusicCatalogService
                             a.Mood?.Trim() ?? string.Empty,
                             a.Instrumental))
                         .ToList();
-                    if (entries.Count > 0)
-                    {
+                    if (entries.Count > 0) {
                         return entries;
                     }
                 }
             }
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "Could not load AI artists roster from {Path}; using built-in fallback.", _artistsRosterPath);
         }
 
@@ -728,27 +610,22 @@ public sealed class AiMusicCatalogService
         new("KIMO Sounds", AiMusicStyle.AmbientElectronic, ["ambient", "chill electronic", "instrumental"], "melodic atmospheric electronic ambient", true)
     ];
 
-    private void LoadCacheFromDisk()
-    {
-        try
-        {
-            if (!File.Exists(_cachePath))
-            {
+    private void LoadCacheFromDisk() {
+        try {
+            if (!File.Exists(_cachePath)) {
                 return;
             }
 
             string json = File.ReadAllText(_cachePath);
             var cache = JsonSerializer.Deserialize<AiCatalogCacheDto>(json, JsonOptions);
-            if (cache is null)
-            {
+            if (cache is null) {
                 return;
             }
 
-            lock (_lock)
-            {
+            lock (_lock) {
                 _lastCuratedSyncUtc = cache.LastCuratedSyncUtc;
                 _fetchedPlaylistsKey = cache.PlaylistsKey ?? string.Empty;
-                _pool = (cache.Tracks ?? [])
+                _pool = [.. (cache.Tracks ?? [])
                     .Where(t => !string.IsNullOrWhiteSpace(t.TrackId) && !string.IsNullOrWhiteSpace(t.TrackName))
                     .Select(t => new AiCatalogTrack(
                         SpotifyTrack.NormalizeId(t.TrackId),
@@ -758,34 +635,27 @@ public sealed class AiMusicCatalogService
                         t.Genres ?? [],
                         t.Mood ?? string.Empty,
                         t.Source ?? CuratedSource,
-                        t.Instrumental))
-                    .ToList();
+                        t.Instrumental))];
                 RebuildIndexLocked();
                 _hasLoadedOnce = _pool.Count > 0;
             }
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "Could not load AI catalog cache from {Path}; will refresh from Spotify.", _cachePath);
         }
     }
 
-    private void SaveCacheLocked()
-    {
-        try
-        {
+    private void SaveCacheLocked() {
+        try {
             string? dir = Path.GetDirectoryName(_cachePath);
-            if (!string.IsNullOrEmpty(dir))
-            {
+            if (!string.IsNullOrEmpty(dir)) {
                 Directory.CreateDirectory(dir);
             }
 
-            var dto = new AiCatalogCacheDto
-            {
+            var dto = new AiCatalogCacheDto {
                 LastCuratedSyncUtc = _lastCuratedSyncUtc,
                 PlaylistsKey = _fetchedPlaylistsKey,
-                Tracks = _pool.Select(t => new AiCatalogTrackDto
-                {
+                Tracks = [.. _pool.Select(t => new AiCatalogTrackDto {
                     TrackId = t.TrackId,
                     TrackName = t.TrackName,
                     Artists = t.Artists,
@@ -794,13 +664,12 @@ public sealed class AiMusicCatalogService
                     Mood = t.Mood,
                     Source = t.Source,
                     Instrumental = t.Instrumental
-                }).ToList()
+                })]
             };
 
             File.WriteAllText(_cachePath, JsonSerializer.Serialize(dto, JsonOptions));
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             _logger.LogWarning(ex, "Could not save AI catalog cache to {Path}.", _cachePath);
         }
     }
@@ -812,8 +681,7 @@ public sealed class AiMusicCatalogService
         string Mood,
         bool Instrumental);
 
-    private sealed class AiArtistJsonDto
-    {
+    private sealed class AiArtistJsonDto {
         public string Name { get; set; } = string.Empty;
         public string Style { get; set; } = string.Empty;
         public List<string>? Genres { get; set; }
@@ -821,8 +689,7 @@ public sealed class AiMusicCatalogService
         public bool Instrumental { get; set; }
     }
 
-    private sealed class AiCatalogCacheDto
-    {
+    private sealed class AiCatalogCacheDto {
         [JsonPropertyName("last_curated_sync_utc")]
         public DateTimeOffset LastCuratedSyncUtc { get; set; }
 
@@ -833,8 +700,7 @@ public sealed class AiMusicCatalogService
         public List<AiCatalogTrackDto>? Tracks { get; set; }
     }
 
-    private sealed class AiCatalogTrackDto
-    {
+    private sealed class AiCatalogTrackDto {
         [JsonPropertyName("track_id")]
         public string TrackId { get; set; } = string.Empty;
 
