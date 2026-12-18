@@ -1,3 +1,9 @@
 <Solution>
-  <Project Path="czytAI-i-sluchAI-ai/czytAI-i-sluchAI-ai.csproj" />
+  <Project Path="CzytAI.Contracts/CzytAI.Contracts.csproj" />
+  <Project Path="CzytAI.Core/CzytAI.Core.csproj" />
+  <Project Path="CzytAI.Music.Spotify/CzytAI.Music.Spotify.csproj" />
+  <Project Path="CzytAI.Ui.Shared/CzytAI.Ui.Shared.csproj" />
+  <Project Path="CzytAI.AgentApp/CzytAI.AgentApp.csproj" />
+  <Project Path="CzytAI.PdfReader/CzytAI.PdfReader.csproj" />
+  <Project Path="CzytAI.Tests/CzytAI.Tests.csproj" />
 </Solution>
