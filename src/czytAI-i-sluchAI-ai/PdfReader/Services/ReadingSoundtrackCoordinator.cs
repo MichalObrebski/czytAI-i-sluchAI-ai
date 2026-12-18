@@ -1,4 +1,3 @@
-using System.Text;
 using czytAI_i_sluchAI_ai.Services.Spotify;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,6 +8,11 @@ namespace czytAI_i_sluchAI_ai.PdfReader.Services;
 /// Coordinates automatic, debounced soundtrack scoring and lookahead queueing whenever the user
 /// opens a PDF, turns pages, or skips to another section.
 /// </summary>
+/// <remarks>
+/// What a navigation means is decided by <see cref="ReadingProgressTracker"/>, and the prompts
+/// come from <see cref="SoundtrackPromptBuilder"/>. This class handles the events, the debounce,
+/// cancellation of superseded runs, and the calls to the agent.
+/// </remarks>
 public sealed class ReadingSoundtrackCoordinator : IDisposable
 {
     private static readonly TimeSpan NewDocumentDebounce = TimeSpan.FromMilliseconds(500);
@@ -19,17 +23,20 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
     private readonly ISpotifyPlayer _player;
     private readonly ILogger<ReadingSoundtrackCoordinator> _logger;
     private readonly object _lock = new();
-    private readonly HashSet<int> _seenPages = [];
+
+    // Guarded by _lock.
+    private readonly ReadingProgressTracker _progress = new();
+
+    // Runs still in progress, guarded by _lock. Several can be active at once: a page turn adds
+    // a run without cancelling the one building the queue, while a fresh start, a new reading
+    // context or shutdown cancels them all. Whoever removes a run from the set disposes it.
+    private readonly HashSet<CancellationTokenSource> _activeRuns = [];
 
     private Func<string, string, string, CancellationToken, Task>? _runPromptAsync;
     private Action<string>? _logInfo;
     private Action<string>? _notifyChatSystem;
     private CancellationTokenSource? _debounceCts;
-    private CancellationTokenSource? _activeRunCts;
     private PdfNavigationEvent? _pendingNavigation;
-    private string _activeFilePath = string.Empty;
-    private string? _pendingFreshStartReason;
-    private int _lastProcessedPage = -1;
     private bool _isAutoSyncEnabled = true;
     private bool _isAgentReady;
     private bool _disposed;
@@ -138,7 +145,7 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
             debounceToCancel = _debounceCts;
             _debounceCts = null;
             _pendingNavigation = null;
-            _pendingFreshStartReason = null;
+            _progress.ClearPendingFreshStartReason();
         }
 
         debounceToCancel?.Cancel();
@@ -156,7 +163,7 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
     public void Shutdown()
     {
         CancellationTokenSource? debounceToCancel;
-        CancellationTokenSource? activeToCancel;
+        List<CancellationTokenSource> runsToCancel;
         lock (_lock)
         {
             if (_disposed)
@@ -166,17 +173,15 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
 
             _disposed = true;
             _pendingNavigation = null;
-            _pendingFreshStartReason = null;
+            _progress.ClearPendingFreshStartReason();
             debounceToCancel = _debounceCts;
             _debounceCts = null;
-            activeToCancel = _activeRunCts;
-            _activeRunCts = null;
+            runsToCancel = TakeActiveRunsLocked();
         }
 
         debounceToCancel?.Cancel();
         debounceToCancel?.Dispose();
-        activeToCancel?.Cancel();
-        activeToCancel?.Dispose();
+        CancelRuns(runsToCancel);
     }
 
     public void Dispose()
@@ -189,7 +194,7 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
     private void OnDocumentReset()
     {
         CancellationTokenSource? debounceToCancel;
-        CancellationTokenSource? activeToCancel;
+        List<CancellationTokenSource> runsToCancel;
         Action<string>? log;
 
         lock (_lock)
@@ -201,21 +206,16 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
 
             debounceToCancel = _debounceCts;
             _debounceCts = null;
-            activeToCancel = _activeRunCts;
-            _activeRunCts = null;
+            runsToCancel = TakeActiveRunsLocked();
 
-            _seenPages.Clear();
-            _activeFilePath = string.Empty;
-            _lastProcessedPage = -1;
+            _progress.Reset();
             _pendingNavigation = null;
-            _pendingFreshStartReason = "New PDF opened";
             log = _logInfo;
         }
 
         debounceToCancel?.Cancel();
         debounceToCancel?.Dispose();
-        activeToCancel?.Cancel();
-        activeToCancel?.Dispose();
+        CancelRuns(runsToCancel);
 
         if (_queue.Clear())
         {
@@ -227,10 +227,10 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
 
     private void OnNavigated(PdfNavigationEvent nav)
     {
-        bool shouldSchedule;
-        bool shouldResetQueue = false;
-        bool isExplicitFragmentSkip = false;
-        CancellationTokenSource? activeToCancel = null;
+        PdfNavigationEvent? toSchedule = null;
+        bool shouldResetQueue;
+        bool isExplicitFragmentSkip;
+        List<CancellationTokenSource> runsToCancel = [];
         Action<string>? log;
 
         lock (_lock)
@@ -242,25 +242,15 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
 
             log = _logInfo;
 
-            bool isDifferentFile = _activeFilePath.Length > 0
-                && !string.Equals(_activeFilePath, nav.FilePath, StringComparison.OrdinalIgnoreCase);
-
-            isExplicitFragmentSkip = !nav.IsNewDocument
-                && !isDifferentFile
-                && nav.IsExplicitJump
-                && _lastProcessedPage >= 0
-                && Math.Abs(nav.PageIndex - _lastProcessedPage) >= 2;
-
-            if (nav.IsNewDocument || isDifferentFile || isExplicitFragmentSkip)
+            bool isNewContext = _progress.BeginNavigation(nav, out isExplicitFragmentSkip);
+            if (isNewContext)
             {
-                activeToCancel = _activeRunCts;
-                _activeRunCts = null;
-                _seenPages.Clear();
-                _lastProcessedPage = -1;
-                _activeFilePath = nav.FilePath;
-                _pendingFreshStartReason = isExplicitFragmentSkip ? "Jumped to a new section" : "New PDF opened";
-                shouldResetQueue = true;
+                runsToCancel = TakeActiveRunsLocked();
             }
+
+            // With auto-sync off nothing would replace the queue after a jump within the same
+            // book, so the music keeps playing. A new PDF still clears it.
+            shouldResetQueue = isNewContext && (_isAutoSyncEnabled || !isExplicitFragmentSkip);
 
             // Preserve IsNewDocument / IsExplicitJump flags if a scroll event fires before debounce completes.
             bool samePendingFile = _pendingNavigation is not null
@@ -273,14 +263,13 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
                 IsNewDocument = nav.IsNewDocument || preserveNewDoc,
                 IsExplicitJump = nav.IsExplicitJump || preserveJump
             };
-            shouldSchedule = _isAgentReady && _isAutoSyncEnabled;
+            if (_isAgentReady && _isAutoSyncEnabled)
+            {
+                toSchedule = _pendingNavigation;
+            }
         }
 
-        if (activeToCancel is not null)
-        {
-            activeToCancel.Cancel();
-            activeToCancel.Dispose();
-        }
+        CancelRuns(runsToCancel);
 
         if (shouldResetQueue)
         {
@@ -294,9 +283,9 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
             _ = FlushSpotifyQueueSafeAsync();
         }
 
-        if (shouldSchedule)
+        if (toSchedule is not null)
         {
-            ScheduleDebounced(_pendingNavigation!);
+            ScheduleDebounced(toSchedule);
         }
     }
 
@@ -338,26 +327,51 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
         await ProcessNavigationAsync(nav, forceFreshStart: false);
     }
 
+    /// <summary>
+    /// Runs one navigation in the background. Nothing awaits this task, so every failure ends
+    /// here and is reported instead of being lost.
+    /// </summary>
     private async Task ProcessNavigationAsync(
         PdfNavigationEvent nav,
         bool forceFreshStart,
         string? explicitReason = null)
     {
+        try
+        {
+            await ProcessNavigationCoreAsync(nav, forceFreshStart, explicitReason);
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer navigation, PDF switch, or shutdown.
+        }
+        catch (Exception ex)
+        {
+            // Goes to the technical log in the window through the logger provider.
+            _logger.LogError(ex, "Soundtrack sync failed for p. {Page}.", nav.PageIndex + 1);
+
+            Action<string>? notifyChat;
+            lock (_lock) { notifyChat = _notifyChatSystem; }
+            notifyChat?.Invoke($"Soundtrack sync failed for p. {nav.PageIndex + 1}: {ex.Message}");
+        }
+    }
+
+    private async Task ProcessNavigationCoreAsync(
+        PdfNavigationEvent nav,
+        bool forceFreshStart,
+        string? explicitReason)
+    {
         Func<string, string, string, CancellationToken, Task>? runner;
         Action<string>? log;
         Action<string>? notifyChat;
-        bool isFreshStart;
-        bool isJump = false;
-        string freshStartReason;
+        ReadingUpdate update;
         List<int> windowIndices = [.. _context.GetLookaheadPageIndices(nav.PageIndex)];
         if (windowIndices.Count == 0)
         {
             return;
         }
 
-        List<int> newPages = [];
         CancellationTokenSource runCts;
-        CancellationTokenSource? previousRunCts = null;
+        List<CancellationTokenSource> previousRuns = [];
 
         lock (_lock)
         {
@@ -375,68 +389,29 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
                 return;
             }
 
-            bool isDifferentFile = !string.Equals(_activeFilePath, nav.FilePath, StringComparison.OrdinalIgnoreCase);
-            isJump = !nav.IsNewDocument
-                && !isDifferentFile
-                && _lastProcessedPage >= 0
-                && Math.Abs(nav.PageIndex - _lastProcessedPage) >= 2;
-
-            isFreshStart = forceFreshStart
-                || nav.IsNewDocument
-                || isDifferentFile
-                || _seenPages.Count == 0
-                || isJump;
-
-            if (isFreshStart)
+            update = _progress.Decide(nav, windowIndices, forceFreshStart, explicitReason);
+            if (update.Kind == ReadingUpdateKind.None)
             {
-                freshStartReason = explicitReason
-                    ?? _pendingFreshStartReason
-                    ?? (isJump ? "Jumped to a new section" : "New PDF opened");
-                _pendingFreshStartReason = null;
-
-                _activeFilePath = nav.FilePath;
-                _seenPages.Clear();
-                foreach (int idx in windowIndices)
-                {
-                    _seenPages.Add(idx);
-                }
-                _lastProcessedPage = nav.PageIndex;
-
-                previousRunCts = _activeRunCts;
-                runCts = new CancellationTokenSource();
-                _activeRunCts = runCts;
+                return;
             }
-            else
+
+            // A fresh start replaces everything still running; a page turn only adds a run,
+            // so the queue being built for the window is not interrupted.
+            if (update.Kind == ReadingUpdateKind.FreshStart)
             {
-                freshStartReason = string.Empty;
-                _pendingFreshStartReason = null;
-                _lastProcessedPage = nav.PageIndex;
-
-                foreach (int idx in windowIndices)
-                {
-                    if (_seenPages.Add(idx))
-                    {
-                        newPages.Add(idx);
-                    }
-                }
-
-                if (newPages.Count == 0)
-                {
-                    return;
-                }
-
-                runCts = new CancellationTokenSource();
-                _activeRunCts?.Dispose();
-                _activeRunCts = runCts;
+                previousRuns = TakeActiveRunsLocked();
             }
+
+            runCts = new CancellationTokenSource();
+            _activeRuns.Add(runCts);
         }
 
+        bool isFreshStart = update.Kind == ReadingUpdateKind.FreshStart;
         if (isFreshStart)
         {
-            previousRunCts?.Cancel();
-            previousRunCts?.Dispose();
+            CancelRuns(previousRuns);
 
-            if (_queue.Clear() && isJump)
+            if (_queue.Clear() && update.IsJump)
             {
                 log?.Invoke($"System: Skipped to p. {nav.PageIndex + 1} — cleared soundtrack queue.");
             }
@@ -448,57 +423,116 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
         {
             if (isFreshStart)
             {
-                await FlushSpotifyQueueSafeAsync(ct);
-
-                bool hasReadableText = false;
-                string extracted = await Task.Run(() =>
-                {
-                    string text = _context.ExtractPagesText(windowIndices, out bool found);
-                    hasReadableText = found;
-                    return text;
-                }, ct);
-
-                if (!hasReadableText)
-                {
-                    string notice = $"No selectable text found in {FormatPageRange(windowIndices)} (scanned PDF); skipping soundtrack sync.";
-                    log?.Invoke($"System: {notice}");
-                    notifyChat?.Invoke(notice);
-                    return;
-                }
-
-                string pageRange = FormatPageRange(windowIndices);
-                string status = $"Scoring {pageRange}...";
-                string bubbleSubtitle = explicitReason == "Manual re-score"
-                    ? $"Score Now • {pageRange}"
-                    : $"Auto • {pageRange}";
-                string prompt = BuildFreshStartPrompt(freshStartReason, nav.PageIndex, windowIndices, extracted);
-                await runner(status, bubbleSubtitle, prompt, ct);
+                await RunFreshStartAsync(nav, windowIndices, update.FreshStartReason, explicitReason, runner, log, notifyChat, ct);
             }
             else
             {
-                var extractSet = new SortedSet<int>(newPages) { nav.PageIndex };
-                var newSet = newPages.ToHashSet();
-
-                string extracted = await Task.Run(
-                    () => _context.ExtractPagesText([.. extractSet], out _, markAsNew: newSet),
-                    ct);
-
-                if (!HasNewPagesBody(extracted, newPages))
-                {
-                    return;
-                }
-
-                string newRange = FormatPageRange(newPages);
-                string status = $"Checking {newRange}...";
-                string bubbleSubtitle = $"Auto • {newRange}";
-                string prompt = BuildIncrementalPrompt(nav.PageIndex, windowIndices, newPages, extracted);
-                await runner(status, bubbleSubtitle, prompt, ct);
+                await RunIncrementalAsync(nav, windowIndices, update.NewPages, runner, ct);
             }
         }
-        catch (OperationCanceledException)
+        finally
         {
-            // Superseded by a newer navigation, PDF switch, or shutdown.
+            FinishRun(runCts);
         }
+    }
+
+    /// <summary>Removes every active run from the set; the caller must cancel them with <see cref="CancelRuns"/>.</summary>
+    /// <remarks>The caller holds <see cref="_lock"/>.</remarks>
+    private List<CancellationTokenSource> TakeActiveRunsLocked()
+    {
+        List<CancellationTokenSource> runs = [.. _activeRuns];
+        _activeRuns.Clear();
+        return runs;
+    }
+
+    private static void CancelRuns(List<CancellationTokenSource> runs)
+    {
+        foreach (CancellationTokenSource run in runs)
+        {
+            run.Cancel();
+            run.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Disposes a finished run unless it was already taken for cancellation, in which case
+    /// the canceller disposes it.
+    /// </summary>
+    private void FinishRun(CancellationTokenSource run)
+    {
+        bool owned;
+        lock (_lock)
+        {
+            owned = _activeRuns.Remove(run);
+        }
+
+        if (owned)
+        {
+            run.Dispose();
+        }
+    }
+
+    private async Task RunFreshStartAsync(
+        PdfNavigationEvent nav,
+        IReadOnlyList<int> windowIndices,
+        string freshStartReason,
+        string? explicitReason,
+        Func<string, string, string, CancellationToken, Task> runner,
+        Action<string>? log,
+        Action<string>? notifyChat,
+        CancellationToken ct)
+    {
+        await FlushSpotifyQueueSafeAsync(ct);
+
+        bool hasReadableText = false;
+        string extracted = await Task.Run(() =>
+        {
+            string text = _context.ExtractPagesText(windowIndices, out bool found);
+            hasReadableText = found;
+            return text;
+        }, ct);
+
+        string pageRange = SoundtrackPromptBuilder.FormatPageRange(windowIndices);
+        if (!hasReadableText)
+        {
+            string notice = $"No selectable text found in {pageRange} (scanned PDF); skipping soundtrack sync.";
+            log?.Invoke($"System: {notice}");
+            notifyChat?.Invoke(notice);
+            return;
+        }
+
+        string status = $"Scoring {pageRange}...";
+        string bubbleSubtitle = explicitReason == "Manual re-score"
+            ? $"Score Now • {pageRange}"
+            : $"Auto • {pageRange}";
+        string prompt = SoundtrackPromptBuilder.BuildFreshStartPrompt(freshStartReason, nav.PageIndex, windowIndices, extracted);
+        await runner(status, bubbleSubtitle, prompt, ct);
+    }
+
+    private async Task RunIncrementalAsync(
+        PdfNavigationEvent nav,
+        IReadOnlyList<int> windowIndices,
+        IReadOnlyList<int> newPages,
+        Func<string, string, string, CancellationToken, Task> runner,
+        CancellationToken ct)
+    {
+        var extractSet = new SortedSet<int>(newPages) { nav.PageIndex };
+        var newSet = newPages.ToHashSet();
+
+        string extracted = await Task.Run(
+            () => _context.ExtractPagesText([.. extractSet], out _, markAsNew: newSet),
+            ct);
+
+        if (!SoundtrackPromptBuilder.HasNewPagesBody(extracted, newPages))
+        {
+            return;
+        }
+
+        string newRange = SoundtrackPromptBuilder.FormatPageRange(newPages);
+        string status = $"Checking {newRange}...";
+        string bubbleSubtitle = $"Auto • {newRange}";
+        string prompt = SoundtrackPromptBuilder.BuildIncrementalPrompt(nav.PageIndex, windowIndices, newPages, extracted);
+        await runner(status, bubbleSubtitle, prompt, ct);
     }
 
     private async Task FlushSpotifyQueueSafeAsync(CancellationToken ct = default)
@@ -515,88 +549,5 @@ public sealed class ReadingSoundtrackCoordinator : IDisposable
         {
             _logger.LogWarning(ex, "Failed to flush Spotify playback queue.");
         }
-    }
-
-    private static bool HasNewPagesBody(string extracted, IReadOnlyList<int> newPages)
-    {
-        var newHeaders = newPages.Select(p => $"--- Page {p + 1} (NEW) ---").ToHashSet(StringComparer.Ordinal);
-        bool inNewSection = false;
-
-        foreach (string rawLine in extracted.Split('\n'))
-        {
-            string line = rawLine.Trim();
-            if (line.StartsWith("--- Page ", StringComparison.Ordinal))
-            {
-                inNewSection = newHeaders.Contains(line);
-                continue;
-            }
-
-            if (inNewSection && line.Length > 0 && line != "[No selectable text on this page]")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static string BuildFreshStartPrompt(
-        string triggerReason,
-        int currentPageIndex,
-        IReadOnlyList<int> windowIndices,
-        string extractedText)
-    {
-        string targetCountGuidance = windowIndices.Count switch
-        {
-            <= 1 => "1 fitting track",
-            2 => "2 complementary tracks forming a smooth arc",
-            _ => "2 to 3 complementary tracks forming a cohesive soundtrack arc"
-        };
-
-        var sb = new StringBuilder();
-        sb.AppendLine($"Trigger: {triggerReason}. Current page: {currentPageIndex + 1}. Lookahead window: {FormatPageRange(windowIndices)} ({windowIndices.Count} page(s)).");
-        sb.AppendLine($"The full text for {FormatPageRange(windowIndices)} is included below — do NOT call `read_pdf_pages`.");
-        sb.AppendLine($"Build a fresh soundtrack of {targetCountGuidance}:");
-        sb.AppendLine("1. Optionally call `search_local_catalog` (with `limit: 10`, omitting `keywords` unless a specific world/culture/theme applies) to discover grounded candidates.");
-        sb.AppendLine("2. Call `start_soundtrack_queue` ONCE with the ordered `tracks` array (each with `page_range` and a crisp, atmospheric 6–12 word `reason` in the PDF's language) so track 1 plays immediately and the remaining tracks replace the previous Spotify context cleanly.");
-        sb.AppendLine("3. Write your reply in the same language as the PDF excerpt below, formatted as: 1 vivid italicized scene-mood sentence (`*...*`), followed by `- **Track** — Artist *(page)*: 1-sentence reason` bullets.");
-        sb.AppendLine();
-        sb.AppendLine(extractedText);
-        return sb.ToString();
-    }
-
-    private static string BuildIncrementalPrompt(
-        int currentPageIndex,
-        IReadOnlyList<int> windowIndices,
-        IReadOnlyList<int> newPages,
-        string extractedText)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine($"Page turn update: reader is now on page {currentPageIndex + 1}; lookahead window covers {FormatPageRange(windowIndices)}; newly entered page(s): {FormatPageRange(newPages)}.");
-        sb.AppendLine("The full text for the current page and the `(NEW)` page(s) is included below — do NOT call `read_pdf_pages`.");
-        sb.AppendLine("Inspect `CURRENT READING QUEUE` in your system context first.");
-        sb.AppendLine("NEVER call `play_spotify_song` or `start_soundtrack_queue` (do not interrupt the track currently playing).");
-        sb.AppendLine("If the `(NEW)` page(s) introduce a noticeable mood/scene/pacing shift OR advance beyond the pages covered by the queue, append 1 fitting track with `queue_spotify_song` (with `page_range` and a crisp 6–12 word `reason` in the PDF's language) and reply in the PDF's language with `*1-line mood*` + `- **Track** — Artist *(page)*: 1-sentence reason`.");
-        sb.AppendLine("If the existing queue already fits the `(NEW)` page(s) well or the new page is mostly boilerplate/toc/references, do not queue a song and reply in the PDF's language with 1 concise sentence explaining why the current queue still fits.");
-        sb.AppendLine();
-        sb.AppendLine(extractedText);
-        return sb.ToString();
-    }
-
-    private static string FormatPageRange(IReadOnlyList<int> zeroBasedPages)
-    {
-        if (zeroBasedPages.Count == 0)
-        {
-            return "none";
-        }
-
-        if (zeroBasedPages.Count == 1)
-        {
-            return $"p. {zeroBasedPages[0] + 1}";
-        }
-
-        int first = zeroBasedPages[0] + 1;
-        int last = zeroBasedPages[^1] + 1;
-        return $"p. {first}-{last}";
     }
 }
